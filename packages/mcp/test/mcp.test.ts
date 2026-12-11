@@ -44,7 +44,7 @@ describe("diagent mcp", () => {
   it("two clients started at once share ONE daemon", async () => {
     const [a, b] = await Promise.all([connectClient("A"), connectClient("B")]);
     const names = (await a.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["check_diagram", "get_diagram", "patch_diagram", "screenshot"]);
+    expect(names).toEqual(["check_diagram", "get_diagram", "open_in_editor", "patch_diagram", "screenshot"]);
     await a.callTool({ name: "patch_diagram", arguments: { file: "/x.drawio", ops: [{ op: "addNode", id: "n1", label: "hello" }] } });
     const spec = json(await b.callTool({ name: "get_diagram", arguments: { file: "/x.drawio" } }));
     expect(spec.pages[0].nodes.map((n: any) => n.id)).toEqual(["n1"]); // B sees A's write

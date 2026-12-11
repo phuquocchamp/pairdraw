@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { Patch } from "@diagent/spec";
 import { DaemonClient } from "./client.ts";
@@ -6,6 +7,10 @@ import { DaemonClient } from "./client.ts";
 export { DaemonClient } from "./client.ts";
 
 const File = z.string().describe("absolute path of the .drawio file");
+const EditorFile = z
+  .string()
+  .refine((f) => isAbsolute(f) && /\.(drawio|dio)$/i.test(f), "must be an absolute path ending in .drawio or .dio")
+  .describe("absolute path of the .drawio file");
 
 const text = (v: unknown, isError = false) => ({
   content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }],
@@ -41,6 +46,15 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
       const { png } = await call("screenshot", { file });
       return { content: [{ type: "image" as const, data: png, mimeType: "image/png" }] };
     },
+  );
+  server.registerTool(
+    "open_in_editor",
+    {
+      description:
+        "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
+      inputSchema: { file: EditorFile },
+    },
+    async ({ file }) => text(await daemon.call("openUrl", { file })),
   );
   return server;
 }
