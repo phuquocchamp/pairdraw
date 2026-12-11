@@ -43,6 +43,7 @@ Trình duyệt (tab editor) <──WS──────────────�
   - Nhiều session Claude Code dùng chung một daemon.
 - **MCP (`diagent mcp`):** proxy stdio mỏng. Daemon chưa chạy thì tự khởi động (lockfile + Unix socket / named pipe), đã chạy thì kết nối vào.
 - **Tab editor:** trang drawio đầy đủ phục vụ từ daemon. Là bản sao của engine, đồng bộ hai chiều bằng cơ chế diff/patch theo page mà drawio dùng cho cộng tác realtime (`diffPages`/`patchPages` trong `EditorUi`). Mỗi patch của agent là một bước undo trong tab.
+- **Sidebar Activity (tab editor):** panel bên phải, dưới dạng cột thứ năm của lưới CSS drawio, nằm cạnh format panel; đóng lại thì canvas lấy lại toàn bộ chiều rộng. Hiện theo thời gian thực mọi thứ MCP client và tab làm với file đang mở: giờ, tên client (`clientInfo.name`, proxy MCP gửi kèm mỗi RPC), tool, tóm tắt (patch: số op theo loại, ghi chú: nội dung cắt 120 ký tự), thời gian chạy, lỗi tô đỏ; lệnh chỉ đọc (`get_diagram`, `screenshot`) làm mờ và có nút "Hide reads". Bấm một dòng thì chọn các cell liên quan. Daemon ghi mỗi RPC chạm tới file (và mỗi lần tab sửa) vào ring buffer 200 mục cho mỗi file, trong bộ nhớ, chỉ lưu metadata (không XML, token, URL mở một lần hay ảnh), phát mục bắt đầu và mục kết thúc qua WS sync, tab mới kết nối nhận backlog cùng lần sync đầu. Mở bằng nút "Activity" ở header hoặc `Cmd/Ctrl+Shift+X`.
 - **Không có lint tự động trong Diagent (quyết định 2026-12-12):** luật cố định về cách vẽ (chồng lấn, edge cắt node...) báo sai với nhiều sơ đồ hợp lệ, ví dụ region/VPC/AZ/subnet lồng nhau hay giao nhau trong AWS. Việc kiểm tra chất lượng chuyển sang plugin Claude Code dưới dạng skill: agent tự chụp ảnh, đọc spec và soi theo checklist của từng loại sơ đồ (mục 7). Bridge vẫn từ chối patch làm hỏng model (ID trùng, xoá cell gốc, edge trỏ sai) và rollback toàn bộ patch lỗi: đó là validate dữ liệu, không phải luật về cách vẽ.
 - **App desktop (v2):** Electron chỉ bọc URL của tab editor, thêm liên kết loại file `.drawio`. Extension VS Code (v2) mở cùng URL trong webview.
 - **Bảo mật:**
@@ -265,6 +266,7 @@ Cách xử lý: làm 2 bộ phím (preset) **"Excalidraw" (mặc định)** và 
 - `Alt+Enter` / `Alt+Backspace`: chấp nhận / từ chối thay đổi của agent.
 - `]` / `[`: chuyển qua lại giữa các thay đổi.
 - `Cmd+Shift+L`: mở danh sách ghi chú của agent.
+- `Cmd+Shift+X`: mở hoặc đóng sidebar Activity (drawio và hai preset đều chưa dùng tổ hợp này).
 
 ## 9. Kiểm thử và phân phối
 
