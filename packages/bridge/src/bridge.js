@@ -72,6 +72,16 @@
     });
     return styleToString(p);
   }
+  // Keys and values end up in a ';' separated 'k=v' string: a ';' or '=' in a key, or a ';' in a value, would
+  // smuggle extra style keys. The pin key is owned by the pin op.
+  function checkStyle(style) {
+    Object.keys(style || {}).forEach(function (k) {
+      var v = style[k];
+      if (k === '' || /[;=]/.test(k)) throw new Error('invalid style key: ' + JSON.stringify(k));
+      if (typeof v === 'string' && v.indexOf(';') >= 0) throw new Error('style value of ' + k + ' must not contain ";"');
+      if (k === PIN_KEY) throw new Error('style key ' + PIN_KEY + ' can only be changed with the pin op');
+    });
+  }
   function styleValue(cell, key) {
     var p = parseStyle(cell.getStyle());
     return key in p.map ? p.map[key] : undefined;
@@ -87,9 +97,10 @@
     if (v == null) return '';
     if (typeof v !== 'string') v = v.getAttribute ? (v.getAttribute('label') || '') : String(v);
     if (styleValue(cell, 'html') !== '1') return v;
-    var d = document.createElement('div');
-    d.innerHTML = v.replace(/<br\s*\/?>/gi, '\n');
-    return d.textContent;
+    // DOMParser documents have no browsing context: scripts, handlers and image loads stay inert,
+    // unlike innerHTML on an element of the live engine page.
+    var doc = new DOMParser().parseFromString('<!DOCTYPE html><body>' + v.replace(/<br\s*\/?>/gi, '\n'), 'text/html');
+    return doc.body.textContent;
   }
 
   function inferShape(cell) {
@@ -111,6 +122,12 @@
   function getCell(id) {
     var c = model().getCell(id);
     if (c == null) throw new Error('unknown id: ' + id);
+    return c;
+  }
+  // The root cell and the layers (children of root) are structure, not content.
+  function getContentCell(id, what) {
+    var c = getCell(id), m = model();
+    if (c === m.getRoot() || m.getParent(c) === m.getRoot()) throw new Error('cannot ' + what + ' root or layer cell: ' + id);
     return c;
   }
   function requireFreeId(id) {
@@ -151,7 +168,9 @@
   // ---- ops ----
   function opAddNode(op, ctx) {
     requireFreeId(op.id);
+    checkStyle(op.style);
     var parent = op.parent != null ? getCell(op.parent) : layerOf();
+    if (parent === model().getRoot()) throw new Error('cannot add a node to the root cell: ' + op.parent);
     var base = SHAPE_STYLES[op.shape || 'rect'];
     if (base == null) throw new Error('unknown shape: ' + op.shape);
     var geo = op.geometry || {};
@@ -168,7 +187,8 @@
 
   function opAddEdge(op) {
     requireFreeId(op.id);
-    var src = getCell(op.source), tgt = getCell(op.target);
+    checkStyle(op.style);
+    var src = getContentCell(op.source, 'connect'), tgt = getContentCell(op.target, 'connect');
     var geometry = new mxGeometry();
     geometry.relative = true;
     var cell = new mxCell(encodeLabel(op.label), geometry, mergeStyle(EDGE_STYLE, op.style));
@@ -180,7 +200,8 @@
   }
 
   function opUpdate(op, ctx) {
-    var cell = getCell(op.id), m = model();
+    var cell = getContentCell(op.id, 'update'), m = model();
+    checkStyle(op.style);
     if (op.label !== undefined) m.setValue(cell, encodeLabel(op.label));
     if (op.style) m.setStyle(cell, mergeStyle(cell.getStyle(), op.style));
     if (op.geometry) {
@@ -195,14 +216,23 @@
     }
   }
 
-  function opRemove(op) {
-    graph().removeCells([getCell(op.id)], true);
+  function opRemove(op, ctx) {
+    var cell = getContentCell(op.id, 'remove'), m = model(), pinnedIds = [];
+    (function walk(c) {
+      if (m.isVertex(c) && isPinned(c)) pinnedIds.push(c.id);
+      for (var i = 0, n = m.getChildCount(c); i < n; i++) walk(m.getChildAt(c, i));
+    })(cell);
+    if (pinnedIds.length) {
+      ctx.issues.push({ rule: 'patch.removed-pinned', severity: 'warning', ids: pinnedIds,
+        message: 'Removed pinned cell(s): ' + pinnedIds.join(', ') + '.', hint: 'Pinned cells are meant to stay; check this removal was intended.' });
+    }
+    graph().removeCells([cell], true);
   }
 
   function opGroup(op) {
     requireFreeId(op.id);
     var m = model();
-    var children = op.children.map(getCell);
+    var children = op.children.map(function (id) { return getContentCell(id, 'group'); });
     var parent = m.getParent(children[0]);
     var labeled = op.label != null && op.label !== '';
     var box = graph().getBoundingBoxFromGeometry(children, true);
@@ -226,7 +256,7 @@
   }
 
   function opPin(op) {
-    var cell = getCell(op.id);
+    var cell = getContentCell(op.id, 'pin');
     var extra = {}; extra[PIN_KEY] = op.pinned ? '1' : null;
     model().setStyle(cell, mergeStyle(cell.getStyle(), extra));
   }
@@ -244,6 +274,16 @@
     opts.sort(function (a, b) { return Math.abs(a.x - u.x) + Math.abs(a.y - u.y) - Math.abs(b.x - u.x) - Math.abs(b.y - u.y); });
     var g = u.clone(); g.x = opts[0].x; g.y = opts[0].y;
     return g;
+  }
+
+  // Absolute position of a cell's origin: its own relative geometry plus those of its vertex ancestors.
+  function absOrigin(cell) {
+    var m = model(), x = 0, y = 0;
+    for (var c = cell; c != null; c = m.getParent(c)) {
+      var g = m.isVertex(c) ? m.getGeometry(c) : null;
+      if (g != null) { x += g.x; y += g.y; }
+    }
+    return { x: x, y: y };
   }
 
   // Pin strategy: ELK has no fixed nodes, so every cell is laid out, pinned cells are put back at their exact
@@ -264,7 +304,7 @@
     (function walk(parent) {
       for (var i = 0, n = m.getChildCount(parent); i < n; i++) {
         var c = m.getChildAt(parent, i);
-        if (m.isVertex(c) && isPinned(c) && m.getGeometry(c) != null) pinned.push({ cell: c, geo: m.getGeometry(c).clone() });
+        if (m.isVertex(c) && isPinned(c) && m.getGeometry(c) != null) pinned.push({ cell: c, geo: m.getGeometry(c).clone(), abs: absOrigin(c) });
         walk(c);
       }
     })(m.getRoot());
@@ -298,14 +338,23 @@
         var ch = m.getChildAt(layer, j), cg = m.getGeometry(ch);
         if (cg == null || isPinned(ch) || (scope && m.isVertex(ch) && !scope.has(ch.id))) continue;
         if (m.isEdge(ch) && (!cg.points || !cg.points.length)) continue;
-        if (m.isEdge(ch) && scope && !(scope.has(m.getTerminal(ch, true).id) && scope.has(m.getTerminal(ch, false).id))) continue;
+        if (m.isEdge(ch) && scope && !(inScope(m.getTerminal(ch, true)) && inScope(m.getTerminal(ch, false)))) continue;
         cg = cg.clone();
         if (m.isEdge(ch)) cg.points = cg.points.map(function (pt) { return new mxPoint(pt.x + dx, pt.y + dy); });
         else { cg.x += dx; cg.y += dy; }
         m.setGeometry(ch, cg);
       }
     }
-    pinned.forEach(function (p) { m.setGeometry(p.cell, p.geo); });
+    // A pinned cell inside a group keeps its absolute position even when the layout moved the group.
+    // Parents come before children in this list, so a child sees its parent already restored.
+    pinned.forEach(function (p) {
+      var par = m.getParent(p.cell), g = p.geo.clone();
+      if (par !== layer && par != null) {
+        var po = absOrigin(par);
+        g.x = p.abs.x - po.x; g.y = p.abs.y - po.y;
+      }
+      m.setGeometry(p.cell, g);
+    });
 
     // Push unpinned vertices off pinned ones. Few passes: a push can land on another pinned cell.
     var moved = {};
@@ -338,15 +387,34 @@
   var OPS = { addNode: opAddNode, addEdge: opAddEdge, update: opUpdate, remove: opRemove, group: opGroup, pin: opPin, layout: opLayout };
 
   // ---- public API ----
-  function applyOps(ops, pageId) {
-    var u = getUi(), um = u.editor.undoManager, m = model();
-    if (pageId != null && u.currentPage != null && u.currentPage.getId() !== pageId) {
-      var page = (u.pages || []).filter(function (p) { return p.getId() === pageId; })[0];
-      if (!page) return { ok: false, applied: 0, issues: [], error: 'unknown page: ' + pageId };
-      u.selectPage(page);
-      m = model();
+  // Runs fn on the requested page (default: the first page, as in the spec) and then puts the tab's
+  // selection back. Switches are quiet: no undo entry, so a patch stays one undo step.
+  function withPage(pageId, fn) {
+    var u = getUi(), pages = u.pages || [], prev = u.currentPage, target = prev;
+    if (pages.length > 0) {
+      target = pageId != null ? pages.filter(function (p) { return p.getId() === pageId; })[0] : pages[0];
+      if (!target) throw new Error('unknown page: ' + pageId);
     }
-    var before = um.indexOfNextAdd, ctx = { issues: [] }, applied = 0;
+    var switched = target != null && prev != null && target !== prev;
+    if (switched) u.selectPage(target, true);
+    try { return fn(); } finally { if (switched) u.selectPage(prev, true); }
+  }
+
+  // Atomicity does not use the undo manager (its history is capped at 100 and shifts): the undoable edits the
+  // patch produces are captured from the model and undone directly when an op fails.
+  function applyOps(ops, pageId) {
+    try {
+      return withPage(pageId, function () { return applyOpsOnPage(ops); });
+    } catch (e) {
+      return { ok: false, applied: 0, issues: [], error: e.message };
+    }
+  }
+
+  function applyOpsOnPage(ops) {
+    var um = getUi().editor.undoManager, m = model(), ctx = { issues: [] }, applied = 0, edits = [];
+    var capture = function (sender, evt) { edits.push(evt.getProperty('edit')); };
+    m.addListener(mxEvent.UNDO, capture);
+    var failure = null;
     m.beginUpdate();
     try {
       for (var i = 0; i < ops.length; i++) {
@@ -356,12 +424,20 @@
         applied++;
       }
     } catch (e) {
+      failure = e;
+    } finally {
       m.endUpdate();
-      // Atomic: a failed patch leaves nothing behind.
-      if (um.indexOfNextAdd > before) { um.undo(); um.history.length = um.indexOfNextAdd; } // also drop the redo entry
-      return { ok: false, applied: 0, issues: ctx.issues, error: e.message };
+      m.removeListener(capture);
     }
-    m.endUpdate();
+    if (failure) {
+      for (var k = edits.length - 1; k >= 0; k--) {
+        edits[k].undo();
+        var at = um.history.indexOf(edits[k]);
+        if (at >= 0) um.history.splice(at, 1);
+      }
+      um.indexOfNextAdd = um.history.length;
+      return { ok: false, applied: 0, issues: ctx.issues, error: failure.message };
+    }
     return { ok: true, applied: applied, issues: ctx.issues };
   }
 
@@ -389,6 +465,7 @@
     return { id: id, name: name, nodes: nodes, edges: edges };
   }
 
+  // All pages, independent of which one the tab shows.
   function getSpec() {
     var u = getUi(), pages = [];
     if (u.pages == null || u.pages.length === 0) {
@@ -423,14 +500,13 @@
     return '#' + [1, 2, 3].map(function (i) { return ('0' + Number(rgb[i]).toString(16)).slice(-2); }).join('');
   }
 
+  // Like applyOps, measures the first page unless pageId names another; the tab selection is restored.
   function measure(pageId) {
+    return withPage(pageId, measureCurrent);
+  }
+
+  function measureCurrent() {
     var u = getUi(), g = graph();
-    if (pageId != null && u.currentPage != null && u.currentPage.getId() !== pageId) {
-      var page = (u.pages || []).filter(function (p) { return p.getId() === pageId; })[0];
-      if (!page) throw new Error('unknown page: ' + pageId);
-      u.selectPage(page);
-      g = graph();
-    }
     var m = g.getModel(), view = g.view;
     view.validate();
     var s = view.scale, tx = view.translate.x, ty = view.translate.y;
