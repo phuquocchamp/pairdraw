@@ -11,6 +11,10 @@
 // - A label box that does not overlap its shape at all is an outside label set by style, not an overflow.
 // - L1.edge-crossings counts edge pairs, not segment pairs. Pairs sharing a terminal vertex, or two
 //   segments sharing an endpoint coordinate, are not crossings.
+// - Backdrops: a vertex that is not a container, is unlabeled or filled, and fully contains another vertex
+//   (a background rectangle or lane drawn by hand) does not get L1.overlap with what it contains, and edges
+//   that start or end inside it do not get L1.edge-through-node for it. Any other overlap stays an error, and
+//   so does a labeled, unfilled box around other vertices (that should be a real container).
 // - L1.label-overlap does not repeat pairs of vertices whose bounds already overlap (L1.overlap covers them).
 import type { Issue, MeasuredScene } from "@diagent/spec";
 import { forEachBoxPair, rectsOverlap, segmentIntersectsRect, segmentsIntersect, shrinkRect } from "./geometry.ts";
@@ -58,6 +62,10 @@ export function contrastRatio(fg: [number, number, number], bg: [number, number,
   const b = luminance(bg);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
+
+const contains = (outer: Box, inner: Box) =>
+  inner.x >= outer.x - OVERLAP_TOL && inner.y >= outer.y - OVERLAP_TOL &&
+  inner.x + inner.w <= outer.x + outer.w + OVERLAP_TOL && inner.y + inner.h <= outer.y + outer.h + OVERLAP_TOL;
 
 const aabb = (r: Box): Aabb => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h });
 
@@ -162,7 +170,12 @@ export function lintScene(scene: MeasuredScene, opts: L1Options = {}): Issue[] {
     return true;
   };
 
-  const overlapV = (a: Vertex, b: Vertex) => !related(a.id, b.id) && rectsOverlap(a.bounds, b.bounds, OVERLAP_TOL);
+  const isBackdrop = (v: Vertex) => !v.container && (v.label.trim() === "" || v.fillColor !== undefined);
+  const holds = (a: Vertex, b: Vertex) => isBackdrop(a) && contains(a.bounds, b.bounds);
+  const boundsOverlap = (a: Vertex, b: Vertex) => !related(a.id, b.id) && rectsOverlap(a.bounds, b.bounds, OVERLAP_TOL);
+  const overlapV = (a: Vertex, b: Vertex) => boundsOverlap(a, b) && !holds(a, b) && !holds(b, a);
+  // Pairs L1.overlap covers or deliberately allows: their labels are not checked against each other.
+  const settled = (a: Vertex, b: Vertex) => boundsOverlap(a, b) || holds(a, b) || holds(b, a);
 
   const labelPair = (ownerA: string, ra: Box, ownerB: string, rb: Box, what: string) => {
     if (rectsOverlap(ra, rb, OVERLAP_TOL) && once("L1.label-overlap", ownerA, ownerB + what)) {
@@ -188,6 +201,7 @@ export function lintScene(scene: MeasuredScene, opts: L1Options = {}): Issue[] {
         const s = a as Extract<Item, { kind: "seg" }>;
         const v = (b as { v: Vertex }).v;
         if (belongsToEdge(s.e, v.id)) break;
+        if ([s.e.source, s.e.target].some((t) => { const tv = t === null ? undefined : byId.get(t); return tv !== undefined && tv !== v && holds(v, tv); })) break;
         const inner = shrinkRect(v.bounds, NODE_TOL);
         if (inner.w > 0 && inner.h > 0 && segmentIntersectsRect(s.p, s.q, inner) && once("L1.edge-through-node", s.e.id, v.id)) {
           push(mk("L1.edge-through-node", "error", [s.e.id, v.id], `Edge "${s.e.id}" passes through node "${v.id}"`, "Add waypoints to route the edge around the node or move the node", page));
@@ -220,7 +234,7 @@ export function lintScene(scene: MeasuredScene, opts: L1Options = {}): Issue[] {
       case "v+vl": {
         const v = (a as { v: Vertex }).v;
         const l = b as Extract<Item, { kind: "vl" }>;
-        if (v.id === l.v.id || related(v.id, l.v.id) || overlapV(v, l.v)) break;
+        if (v.id === l.v.id || related(v.id, l.v.id) || settled(v, l.v)) break;
         labelPair(l.v.id, l.rect, v.id, v.bounds, "node");
         break;
       }
@@ -234,7 +248,7 @@ export function lintScene(scene: MeasuredScene, opts: L1Options = {}): Issue[] {
       case "vl+vl": {
         const x = a as Extract<Item, { kind: "vl" }>;
         const y = b as Extract<Item, { kind: "vl" }>;
-        if (related(x.v.id, y.v.id) || overlapV(x.v, y.v)) break;
+        if (related(x.v.id, y.v.id) || settled(x.v, y.v)) break;
         labelPair(x.v.id, x.rect, y.v.id, y.rect, "label of");
         break;
       }

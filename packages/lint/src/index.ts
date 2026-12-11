@@ -53,8 +53,17 @@ function parseXml(xml: string): { doc: El | null; error: string | null } {
 }
 
 // drawio compressed diagram: base64 -> raw deflate -> URI-encoded XML.
+// The output is capped: a few KB of deflate can expand to gigabytes (zip bomb).
+export const MAX_INFLATED_BYTES = 50 * 1024 * 1024;
+
 function decompress(text: string): string {
-  const bytes = inflateRawSync(Buffer.from(text.trim(), "base64"));
+  let bytes: Buffer;
+  try {
+    bytes = inflateRawSync(Buffer.from(text.trim(), "base64"), { maxOutputLength: MAX_INFLATED_BYTES });
+  } catch (e) {
+    if ((e as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") throw new Error(`decompressed page is larger than ${MAX_INFLATED_BYTES / 1024 / 1024} MB`);
+    throw e;
+  }
   return decodeURIComponent(bytes.toString("utf8"));
 }
 

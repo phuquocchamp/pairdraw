@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { fileURLToPath } from "node:url";
-import { lintFile, lintXml } from "../src/index.ts";
+import { deflateRawSync } from "node:zlib";
+import { MAX_INFLATED_BYTES, lintFile, lintXml } from "../src/index.ts";
 
 const fx = (n: string) => fileURLToPath(new URL(`../../../test/fixtures/lint/${n}`, import.meta.url));
 const rules = async (n: string) => (await lintFile(fx(n))).map((i) => i.rule);
@@ -91,5 +92,24 @@ describe("perf", () => {
     const ms = performance.now() - t;
     console.log(`perf 2002 cells: ${ms.toFixed(1)} ms`);
     expect(ms).toBeLessThan(200);
+  });
+});
+
+describe("compressed page limits", () => {
+  const wrap = (data: Buffer) => `<mxfile><diagram id="p" name="p">${data.toString("base64")}</diagram></mxfile>`;
+  it("a small zip bomb page gives L0.invalid-xml instead of inflating without limit", () => {
+    // ~60 KB of deflate expands to more than MAX_INFLATED_BYTES
+    const bomb = deflateRawSync(Buffer.alloc(MAX_INFLATED_BYTES + 1024 * 1024, 0x20));
+    expect(bomb.length).toBeLessThan(200_000);
+    const t0 = Date.now();
+    const issues = lintXml(wrap(bomb));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ rule: "L0.invalid-xml", severity: "error", page: "p" });
+    expect(issues[0].message).toMatch(/larger than 50 MB/);
+    expect(Date.now() - t0).toBeLessThan(5000);
+  });
+  it("a normal compressed page still lints", () => {
+    const xml = encodeURIComponent('<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>');
+    expect(lintXml(wrap(deflateRawSync(Buffer.from(xml))))).toEqual([]);
   });
 });

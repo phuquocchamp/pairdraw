@@ -154,3 +154,33 @@ describe("L1 perf", () => {
     expect(cold).toBeLessThan(150);
   });
 });
+
+describe("L1 backdrops (hand drawn background rectangles)", () => {
+  const inner = [v("A", 20, 20, 60, 40), v("B", 120, 20, 60, 40)];
+  it("an unlabeled non-container vertex around other vertices gives no L1.overlap", () => {
+    expect(ruleList([v("bg", 0, 0, 300, 200, { label: "" }), ...inner])).toEqual([]);
+  });
+  it("a filled vertex around other vertices gives no L1.overlap", () => {
+    expect(ruleList([v("bg", 0, 0, 300, 200, { fillColor: "#dae8fc" }), ...inner])).toEqual([]);
+  });
+  it("a labeled, unfilled box around other vertices is still an error", () => {
+    expect(ruleList([v("bg", 0, 0, 300, 200), ...inner])).toEqual(["L1.overlap", "L1.overlap"]);
+  });
+  it("a backdrop that only partly covers a vertex is still an error", () => {
+    expect(ruleList([v("bg", 0, 0, 100, 200, { label: "" }), v("A", 60, 20, 80, 40)])).toEqual(["L1.overlap"]);
+  });
+  it("two ordinary overlapping vertices are still an error even when one is unlabeled", () => {
+    expect(ruleList([v("A", 0, 0, 100, 50, { label: "" }), v("B", 50, 0, 100, 50)])).toEqual(["L1.overlap"]);
+  });
+  it("edges between vertices inside a backdrop do not pass through it; other crossings still do", () => {
+    const bg = v("bg", 0, 0, 300, 200, { label: "" });
+    expect(ruleList([bg, ...inner, e("e", "A", "B", [[80, 40], [120, 40]])])).not.toContain("L1.edge-through-node");
+    const far = [v("X", 400, 0, 50, 50), v("Y", 600, 0, 50, 50)];
+    // X and Y are outside the backdrop: an edge through it is a real finding
+    expect(ruleList([v("bg2", 440, 100, 100, 100, { label: "" }), ...far, e("e2", "X", "Y", [[450, 150], [600, 150]])])).toContain("L1.edge-through-node");
+  });
+  it("labels of vertices inside a backdrop are not reported against it", () => {
+    const lb = (x: number, y: number) => ({ labelBounds: { x, y, w: 40, h: 14 } });
+    expect(ruleList([v("bg", 0, 0, 300, 200, { label: "" }), v("A", 20, 20, 60, 40, lb(30, 30))])).toEqual([]);
+  });
+});

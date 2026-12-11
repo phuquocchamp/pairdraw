@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { forEachBoxPair, rectsOverlap, segmentIntersectsRect, segmentsIntersect, shrinkRect } from "../src/geometry.ts";
+import { MAX_BOX_CELLS, forEachBoxPair, rectsOverlap, segmentIntersectsRect, segmentsIntersect, shrinkRect } from "../src/geometry.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 const seg = (a: number[], b: number[], c: number[], d: number[]) => segmentsIntersect(P(a[0], a[1]), P(b[0], b[1]), P(c[0], c[1]), P(d[0], d[1]));
@@ -79,5 +79,41 @@ describe("forEachBoxPair", () => {
     forEachBoxPair(boxes, 64, (i, j) => got.push(i + "-" + j));
     expect(got.length).toBe(exp.size);
     expect(new Set(got)).toEqual(exp);
+  });
+});
+
+describe("forEachBoxPair with oversized boxes", () => {
+  const pairs = (boxes: { x0: number; y0: number; x1: number; y1: number }[]) => {
+    const got: string[] = [];
+    forEachBoxPair(boxes, 128, (i, j) => got.push(`${i}-${j}`));
+    return got.sort();
+  };
+  it("a 1e6 x 1e6 box completes fast and still pairs with everything it touches", () => {
+    const boxes = [
+      { x0: 0, y0: 0, x1: 1e6, y1: 1e6 },
+      { x0: 10, y0: 10, x1: 50, y1: 50 },
+      { x0: 900000, y0: 900000, x1: 900010, y1: 900010 },
+      { x0: 2e6, y0: 2e6, x1: 2e6 + 5, y1: 2e6 + 5 },
+    ];
+    const t0 = performance.now();
+    expect(pairs(boxes)).toEqual(["0-1", "0-2"]);
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+  it("two huge boxes are reported once, with i < j, and small pairs still work", () => {
+    const boxes = [
+      { x0: 0, y0: 0, x1: 1e6, y1: 1e6 },
+      { x0: 5, y0: 5, x1: 8, y1: 8 },
+      { x0: 500, y0: 500, x1: 2e6, y1: 2e6 },
+      { x0: 6, y0: 6, x1: 9, y1: 9 },
+    ];
+    expect(pairs(boxes)).toEqual(["0-1", "0-2", "0-3", "1-3"]);
+  });
+  it("infinite and NaN boxes neither hang nor throw", () => {
+    const boxes = [{ x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity }, { x0: 0, y0: 0, x1: 5, y1: 5 }, { x0: NaN, y0: 0, x1: NaN, y1: 5 }];
+    expect(pairs(boxes)).toEqual(["0-1"]);
+  });
+  it("a box at the cell limit is still bucketed (same result either way)", () => {
+    const w = MAX_BOX_CELLS * 128 - 1;
+    expect(pairs([{ x0: 0, y0: 0, x1: w, y1: 10 }, { x0: 100, y0: 0, x1: 120, y1: 5 }])).toEqual(["0-1"]);
   });
 });

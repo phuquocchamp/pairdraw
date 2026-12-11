@@ -53,10 +53,21 @@ export type Aabb = { x0: number; y0: number; x1: number; y1: number };
 
 // Uniform-grid broad phase: calls cb(i, j) with i < j once for every pair of boxes whose closed AABBs intersect.
 // A pair sharing several cells is reported only from the cell holding the corner of the intersection (max of mins).
+//
+// A box spanning more than MAX_BOX_CELLS grid cells (a huge or infinite box) is not bucketed, which would cost
+// one bucket per cell (1e6 x 1e6 px is ~6e7 buckets). It is tested directly against every other box instead.
+export const MAX_BOX_CELLS = 256;
+
 export function forEachBoxPair(boxes: Aabb[], cell: number, cb: (i: number, j: number) => void): void {
   const buckets = new Map<string, { cx: number; cy: number; items: number[] }>();
+  const big = new Set<number>();
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
+    const span = (Math.floor(b.x1 / cell) - Math.floor(b.x0 / cell) + 1) * (Math.floor(b.y1 / cell) - Math.floor(b.y0 / cell) + 1);
+    if (!(span <= MAX_BOX_CELLS)) {
+      big.add(i);
+      continue;
+    }
     const cx1 = Math.floor(b.x1 / cell);
     const cy1 = Math.floor(b.y1 / cell);
     for (let cx = Math.floor(b.x0 / cell); cx <= cx1; cx++) {
@@ -81,6 +92,16 @@ export function forEachBoxPair(boxes: Aabb[], cell: number, cb: (i: number, j: n
         if (Math.floor(mx / cell) !== cx || Math.floor(my / cell) !== cy) continue;
         cb(i, j);
       }
+    }
+  }
+  for (const i of big) {
+    const A = boxes[i];
+    for (let j = 0; j < boxes.length; j++) {
+      if (j === i || (big.has(j) && j < i)) continue; // a big pair is reported once, from the lower index
+      const B = boxes[j];
+      if (!(Math.max(A.x0, B.x0) <= Math.min(A.x1, B.x1) && Math.max(A.y0, B.y0) <= Math.min(A.y1, B.y1))) continue; // false for NaN
+      if (i < j) cb(i, j);
+      else cb(j, i);
     }
   }
 }
