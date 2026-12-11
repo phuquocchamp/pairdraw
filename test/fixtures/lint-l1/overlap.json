@@ -1,0 +1,48 @@
+{
+  "page": "overlap",
+  "gridSize": 10,
+  "cells": [
+    {
+      "kind": "vertex",
+      "id": "A",
+      "parent": "1",
+      "container": false,
+      "shape": "rect",
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 100,
+        "h": 60
+      },
+      "label": "A",
+      "labelBounds": {
+        "x": 8,
+        "y": 22,
+        "w": 84,
+        "h": 16
+      },
+      "pinned": false
+    },
+    {
+      "kind": "vertex",
+      "id": "B",
+      "parent": "1",
+      "container": false,
+      "shape": "rect",
+      "bounds": {
+        "x": 80,
+        "y": 30,
+        "w": 100,
+        "h": 60
+      },
+      "label": "B",
+      "labelBounds": {
+        "x": 88,
+        "y": 52,
+        "w": 84,
+        "h": 16
+      },
+      "pinned": false
+    }
+  ]
+}

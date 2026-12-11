@@ -1,0 +1,87 @@
+{
+  "page": "isolated-node",
+  "gridSize": 10,
+  "cells": [
+    {
+      "kind": "vertex",
+      "id": "A",
+      "parent": "1",
+      "container": false,
+      "shape": "rect",
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 80,
+        "h": 40
+      },
+      "label": "A",
+      "labelBounds": {
+        "x": 8,
+        "y": 12,
+        "w": 64,
+        "h": 16
+      },
+      "pinned": false
+    },
+    {
+      "kind": "vertex",
+      "id": "B",
+      "parent": "1",
+      "container": false,
+      "shape": "rect",
+      "bounds": {
+        "x": 200,
+        "y": 0,
+        "w": 80,
+        "h": 40
+      },
+      "label": "B",
+      "labelBounds": {
+        "x": 208,
+        "y": 12,
+        "w": 64,
+        "h": 16
+      },
+      "pinned": false
+    },
+    {
+      "kind": "vertex",
+      "id": "C",
+      "parent": "1",
+      "container": false,
+      "shape": "rect",
+      "bounds": {
+        "x": 100,
+        "y": 150,
+        "w": 80,
+        "h": 40
+      },
+      "label": "C",
+      "labelBounds": {
+        "x": 108,
+        "y": 162,
+        "w": 64,
+        "h": 16
+      },
+      "pinned": false
+    },
+    {
+      "kind": "edge",
+      "id": "e1",
+      "parent": "1",
+      "source": "A",
+      "target": "B",
+      "points": [
+        {
+          "x": 80,
+          "y": 20
+        },
+        {
+          "x": 200,
+          "y": 20
+        }
+      ],
+      "label": ""
+    }
+  ]
+}
