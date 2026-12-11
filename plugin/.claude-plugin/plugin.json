@@ -1,6 +1,6 @@
 {
   "name": "diagent",
   "version": "0.0.1",
-  "description": "Agent-first drawio diagramming: MCP tools, lint feedback hooks, skills and a reviewer agent",
+  "description": "Agent-first drawio diagramming: MCP tools, a raw-edit guard, self-check skills and a reviewer agent",
   "author": { "name": "Diagent" }
 }

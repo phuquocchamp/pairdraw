@@ -1,12 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:net";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 const hook = (name: string) => join(__dirname, "..", "hooks", `${name}.mjs`);
 const BASE = "/private/tmp/claude-1574288596/s/612464129103/scratchpad/f4"; // short: unix socket paths are limited to ~104 chars
-const FIXTURES = join(__dirname, "..", "..", "test", "fixtures", "lint");
 mkdirSync(BASE, { recursive: true });
 
 function run(name: string, input: unknown, env: Record<string, string> = {}) {
@@ -15,27 +13,6 @@ function run(name: string, input: unknown, env: Record<string, string> = {}) {
 }
 
 const tmp = () => mkdtempSync(join(BASE, "d-"));
-
-// Async variant: a fake daemon in this process can only answer while the event loop runs.
-function runAsync(name: string, input: unknown, env: Record<string, string>) {
-  return new Promise<{ out: any; raw: string; ms: number }>((resolve) => {
-    const t0 = Date.now();
-    const c = spawn("node", [hook(name)], { env: { ...process.env, ...env } });
-    let raw = "";
-    c.stdout.on("data", (d) => (raw += d));
-    c.on("close", () => resolve({ out: raw ? JSON.parse(raw) : null, raw, ms: Date.now() - t0 }));
-    c.stdin.end(JSON.stringify(input));
-  });
-}
-const errIssue = { rule: "L0.dangling-edge", severity: "error", ids: ["e1"], message: "Edge e1 has no target", hint: "Set target" };
-const warnIssue = { rule: "L1.overlap", severity: "warning", ids: ["a", "b"], message: "a overlaps b" };
-const mcpResult = (issues: unknown[]) => [{ type: "text", text: JSON.stringify({ ok: true, applied: 1, issues }) }];
-const post = (tool_response: unknown) => ({
-  hook_event_name: "PostToolUse",
-  tool_name: "mcp__plugin_diagent_diagent__patch_diagram",
-  tool_input: {},
-  tool_response,
-});
 
 describe("SessionStart", () => {
   it("injects rules when cwd has a .drawio file", () => {
@@ -53,6 +30,14 @@ describe("SessionStart", () => {
     mkdirSync(join(cwd, ".diagent"));
     expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).toMatch(/patch_diagram.*creates the file/);
     expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).not.toContain("create_diagram");
+  });
+  it("points at the skill and the self-check loop, with no lint or blocking talk", () => {
+    const cwd = tmp();
+    writeFileSync(join(cwd, "a.drawio"), "<mxfile/>");
+    const ctx: string = run("session-start", { cwd }).out.hookSpecificOutput.additionalContext;
+    expect(ctx).toContain("diagramming skill");
+    expect(ctx).toContain("screenshot");
+    expect(ctx).not.toMatch(/lint|check_diagram|block|issues/i);
   });
   it("is silent in an unrelated dir", () => {
     const cwd = tmp();
@@ -114,227 +99,6 @@ describe("PreToolUse", () => {
     "npm test",
     "diff a.drawio b.drawio 2>&1",
   ])("allows Bash: %s", (c) => pass(bash(c)));
-});
-
-describe("PostToolUse", () => {
-  it("blocks with reason listing errors (content-block array)", () => {
-    const r = run("post-tool-use", post(mcpResult([errIssue, warnIssue])));
-    expect(r.code).toBe(0);
-    expect(r.out.decision).toBe("block");
-    expect(r.out.reason).toContain("L0.dangling-edge");
-    expect(r.out.reason).toContain("Edge e1 has no target");
-    expect(r.out.reason).toContain("L1.overlap");
-  });
-  it("accepts { content: [...] } and raw JSON string shapes", () => {
-    expect(run("post-tool-use", post({ content: mcpResult([errIssue]) })).out.decision).toBe("block");
-    expect(run("post-tool-use", post(JSON.stringify({ issues: [errIssue] }))).out.decision).toBe("block");
-  });
-  it("sends warnings only via additionalContext", () => {
-    const r = run("post-tool-use", post(mcpResult([warnIssue])));
-    expect(r.out.decision).toBeUndefined();
-    expect(r.out.hookSpecificOutput.hookEventName).toBe("PostToolUse");
-    expect(r.out.hookSpecificOutput.additionalContext).toContain("a overlaps b");
-  });
-  it("check_diagram returns a bare issue array: errors block and warnings go to context", () => {
-    const r = run("post-tool-use", { ...post([{ type: "text", text: JSON.stringify([errIssue, warnIssue]) }]), tool_name: "mcp__plugin_diagent_diagent__check_diagram" });
-    expect(r.out.decision).toBe("block");
-    expect(r.out.reason).toContain("L0.dangling-edge");
-    const w = run("post-tool-use", post([{ type: "text", text: JSON.stringify([warnIssue]) }]));
-    expect(w.out.hookSpecificOutput.additionalContext).toContain("a overlaps b");
-    expect(run("post-tool-use", post([{ type: "text", text: "[]" }])).raw).toBe("");
-  });
-  it("is silent with no issues or unparsable output", () => {
-    expect(run("post-tool-use", post(mcpResult([]))).raw).toBe("");
-    expect(run("post-tool-use", post("not json")).raw).toBe("");
-  });
-});
-
-// A project dir holding a copy of a lint fixture.
-function project(fixture: string, name = "a.drawio") {
-  const cwd = tmp();
-  copyFileSync(join(FIXTURES, fixture), join(cwd, name));
-  return cwd;
-}
-const sessionPath = (cwd: string, id: string) => join(cwd, ".diagent", "run", `session-${id}.json`);
-const readState = (cwd: string, id: string) => JSON.parse(readFileSync(sessionPath(cwd, id), "utf8"));
-
-describe("session recording (PostToolUse)", () => {
-  it("records the touched file and latest errors, creating dirs", () => {
-    const cwd = tmp();
-    const input = { ...post(mcpResult([errIssue, warnIssue])), cwd, session_id: "s1", tool_input: { file: "a.drawio" } };
-    expect(run("post-tool-use", input).out.decision).toBe("block");
-    const st = readState(cwd, "s1");
-    expect(st.touched).toEqual([join(cwd, "a.drawio")]);
-    expect(st.issues).toHaveLength(1); // errors only
-    expect(st.issues[0]).toMatchObject({ file: join(cwd, "a.drawio"), rule: "L0.dangling-edge" });
-  });
-  it("replaces the issues of a file on the next call and keeps other files", () => {
-    const cwd = tmp();
-    const call = (file: string, issues: unknown[]) =>
-      run("post-tool-use", { ...post(mcpResult(issues)), cwd, session_id: "s2", tool_input: { file } });
-    call("a.drawio", [errIssue]);
-    call("b.drawio", [errIssue]);
-    call("a.drawio", []); // a fixed
-    const st = readState(cwd, "s2");
-    expect(st.touched).toEqual([join(cwd, "a.drawio"), join(cwd, "b.drawio")]);
-    expect(st.issues.map((i: any) => i.file)).toEqual([join(cwd, "b.drawio")]);
-  });
-  it("records the errors of a bare issue array (check_diagram)", () => {
-    const cwd = tmp();
-    const input = { ...post([{ type: "text", text: JSON.stringify([errIssue, warnIssue]) }]), cwd, session_id: "s4", tool_input: { file: "a.drawio" } };
-    run("post-tool-use", input);
-    const st = readState(cwd, "s4");
-    expect(st.issues).toHaveLength(1);
-    expect(st.issues[0]).toMatchObject({ file: join(cwd, "a.drawio"), rule: "L0.dangling-edge" });
-    run("post-tool-use", { ...input, tool_response: [{ type: "text", text: "[]" }] }); // fixed
-    expect(readState(cwd, "s4").issues).toEqual([]);
-  });
-  it("records nothing without tool_input.file", () => {
-    const cwd = tmp();
-    run("post-tool-use", { ...post(mcpResult([errIssue])), cwd, session_id: "s3", tool_input: {} });
-    expect(existsSync(sessionPath(cwd, "s3"))).toBe(false);
-  });
-});
-
-describe("Stop", () => {
-  const touchedSession = (cwd: string, id: string, files: string[]) => {
-    mkdirSync(join(cwd, ".diagent", "run"), { recursive: true });
-    writeFileSync(sessionPath(cwd, id), JSON.stringify({ touched: files, issues: [] }));
-  };
-  const stop = (cwd: string, id: string, extra: Record<string, unknown> = {}, env: Record<string, string> = {}) =>
-    run("stop", { hook_event_name: "Stop", cwd, session_id: id, ...extra }, env);
-
-  it("allows when there is no session file", () => {
-    expect(stop(tmp(), "none").raw).toBe("");
-  });
-  it("daemon down: L0 fallback blocks on errors, listing them per file", () => {
-    const cwd = project("dangling-edge.drawio");
-    touchedSession(cwd, "s1", ["a.drawio"]);
-    const r = stop(cwd, "s1");
-    expect(r.out.decision).toBe("block");
-    expect(r.out.reason).toContain(join(cwd, "a.drawio"));
-    expect(r.out.reason).toContain("L0.dangling-edge");
-  });
-  it("daemon down: allows a valid diagram and skips a missing file", () => {
-    const cwd = project("valid.drawio");
-    touchedSession(cwd, "s2", ["a.drawio", "gone.drawio"]);
-    expect(stop(cwd, "s2").raw).toBe("");
-  });
-  it("respects stop_hook_active", () => {
-    const cwd = project("dangling-edge.drawio");
-    touchedSession(cwd, "s3", ["a.drawio"]);
-    expect(stop(cwd, "s3", { stop_hook_active: true }).raw).toBe("");
-  });
-
-  describe("fake daemon socket", () => {
-    let server: Server | undefined;
-    afterEach(() => void server?.close());
-    // Answers `lint` calls with `answer(file)`; records requests.
-    const fakeDaemon = (home: string, answer: (file: string) => unknown, requests: any[] = []) => {
-      mkdirSync(join(home, "run"), { recursive: true });
-      server = createServer((c) => {
-        let buf = "";
-        c.on("data", (d) => {
-          buf += d;
-          let nl;
-          while ((nl = buf.indexOf("\n")) >= 0) {
-            const m = JSON.parse(buf.slice(0, nl));
-            buf = buf.slice(nl + 1);
-            requests.push(m);
-            c.write(JSON.stringify({ id: m.id, result: answer(m.params.file) }) + "\n");
-          }
-        });
-      }).listen(join(home, "run", "daemon.sock"));
-      return new Promise<void>((r) => server!.on("listening", () => r()));
-    };
-
-    it("uses the daemon answer (not L0) and blocks on its errors", async () => {
-      const home = tmp();
-      const cwd = project("valid.drawio"); // L0 would say fine; the daemon knows better
-      touchedSession(cwd, "d1", ["a.drawio"]);
-      const requests: any[] = [];
-      await fakeDaemon(home, () => [{ rule: "L2.flow", severity: "error", ids: ["n1"], message: "no end node" }], requests);
-      const r = await runAsync("stop", { cwd, session_id: "d1" }, { DIAGENT_HOME: home });
-      expect(r.out.decision).toBe("block");
-      expect(r.out.reason).toContain("L2.flow");
-      expect(requests[0]).toMatchObject({ method: "lint", params: { file: join(cwd, "a.drawio"), session: "d1" } });
-    });
-    it("allows when the daemon reports only warnings", async () => {
-      const home = tmp();
-      const cwd = project("dangling-edge.drawio"); // L0 would block; the daemon is authoritative
-      touchedSession(cwd, "d2", ["a.drawio"]);
-      await fakeDaemon(home, () => [warnIssue]);
-      const r = await runAsync("stop", { cwd, session_id: "d2" }, { DIAGENT_HOME: home });
-      expect(r.raw).toBe("");
-    });
-    it("a daemon that answers late (slower than the old 5 s budget) is still used", async () => {
-      const home = tmp();
-      const cwd = project("valid.drawio");
-      touchedSession(cwd, "late", ["a.drawio"]);
-      mkdirSync(join(home, "run"), { recursive: true });
-      server = createServer((c) => {
-        let buf = "";
-        c.on("data", (d) => {
-          buf += d;
-          if (!buf.includes("\n")) return;
-          const m = JSON.parse(buf.slice(0, buf.indexOf("\n")));
-          setTimeout(() => c.write(JSON.stringify({ id: m.id, result: [{ rule: "L2.slow", severity: "error", ids: [], message: "slow lint" }] }) + "\n"), 5500);
-        });
-      }).listen(join(home, "run", "daemon.sock"));
-      await new Promise<void>((r) => server!.on("listening", () => r()));
-      const r = await runAsync("stop", { cwd, session_id: "late" }, { DIAGENT_HOME: home });
-      expect(r.out.decision).toBe("block");
-      expect(r.out.reason).toContain("L2.slow");
-      expect(r.ms).toBeGreaterThan(5000);
-    }, 20_000);
-    it("a socket that accepts but never answers: falls back or exits within the budget", async () => {
-      const home = tmp();
-      const cwd = project("dangling-edge.drawio");
-      touchedSession(cwd, "d3", ["a.drawio"]);
-      mkdirSync(join(home, "run"), { recursive: true });
-      server = createServer(() => {}).listen(join(home, "run", "daemon.sock"));
-      await new Promise<void>((r) => server!.on("listening", () => r()));
-      const r = await runAsync("stop", { cwd, session_id: "d3" }, { DIAGENT_HOME: home, DIAGENT_STOP_BUDGET_MS: "2000" });
-      expect(r.ms).toBeLessThan(4000);
-      expect(r.out.decision).toBe("block"); // L0 fallback caught the error
-    }, 10_000);
-  });
-
-  it("lint unavailable for a touched file: allows the stop but tells the user (systemMessage), no silent pass", () => {
-    const cwd = tmp();
-    mkdirSync(join(cwd, "a.drawio")); // exists, but cannot be read as a file: L0 fails and there is no daemon
-    touchedSession(cwd, "un", ["a.drawio"]);
-    const r = stop(cwd, "un");
-    expect(r.out.decision).toBeUndefined();
-    expect(r.out.systemMessage).toContain("could not check");
-    expect(r.out.systemMessage).toContain(join(cwd, "a.drawio"));
-  });
-  it("a checked file still blocks while an unchecked one is reported in the same answer", () => {
-    const cwd = project("dangling-edge.drawio");
-    mkdirSync(join(cwd, "b.drawio"));
-    touchedSession(cwd, "mix", ["a.drawio", "b.drawio"]);
-    const r = stop(cwd, "mix");
-    expect(r.out.decision).toBe("block");
-    expect(r.out.reason).toContain("L0.dangling-edge");
-    expect(r.out.systemMessage).toContain(join(cwd, "b.drawio"));
-    expect(r.out.systemMessage).not.toContain(join(cwd, "a.drawio"));
-  });
-  it("the default budget is 20 s and the daemon call gets the budget minus a margin", () => {
-    const src = readFileSync(hook("stop"), "utf8");
-    expect(src).toMatch(/DIAGENT_STOP_BUDGET_MS\) \|\| 20_000/);
-    expect(src).toMatch(/deadline - Date\.now\(\) - 500/);
-  });
-  it("stale socket path (file, nobody listening) does not hang and falls back to L0", () => {
-    const home = tmp();
-    mkdirSync(join(home, "run"), { recursive: true });
-    writeFileSync(join(home, "run", "daemon.sock"), ""); // regular file standing in for a dead socket
-    const cwd = project("dangling-edge.drawio");
-    touchedSession(cwd, "st", ["a.drawio"]);
-    const t0 = Date.now();
-    const r = stop(cwd, "st", {}, { DIAGENT_HOME: home });
-    expect(Date.now() - t0).toBeLessThan(4000);
-    expect(r.out.decision).toBe("block");
-  });
 });
 
 describe("PreToolUse Bash: script and tool writes", () => {
@@ -432,4 +196,43 @@ describe("PreToolUse: more tools and commands (G1)", () => {
     "git restore a.drawio",
     "git restore --source=HEAD~1 a.drawio",
   ])("allows: %s", (c) => expect(verdict(c)).toBe("allow"));
+});
+
+describe("plugin layout", () => {
+  const root = join(__dirname, "..");
+  it("hooks.json registers only PreToolUse and SessionStart", () => {
+    const cfg = JSON.parse(readFileSync(join(root, "hooks", "hooks.json"), "utf8"));
+    expect(Object.keys(cfg.hooks).sort()).toEqual(["PreToolUse", "SessionStart"]);
+  });
+  it("has no quality hooks and no import of packages/lint", () => {
+    for (const f of ["post-tool-use.mjs", "stop.mjs", "session.mjs"]) expect(existsSync(join(root, "hooks", f)), f).toBe(false);
+    for (const f of ["pre-tool-use.mjs", "session-start.mjs"]) expect(readFileSync(join(root, "hooks", f), "utf8")).not.toMatch(/lint/i);
+  });
+  const frontmatter = (file: string) => {
+    const m = readFileSync(join(root, file), "utf8").match(/^---\n([\s\S]*?)\n---\n/);
+    expect(m, `${file} frontmatter`).not.toBeNull();
+    return Object.fromEntries(m![1].split("\n").map((l) => [l.slice(0, l.indexOf(":")), l.slice(l.indexOf(":") + 1).trim()]));
+  };
+  it.each([
+    ["skills/diagramming/SKILL.md", "diagramming"],
+    ["skills/review/SKILL.md", "review"],
+    ["agents/diagram-reviewer.md", "diagram-reviewer"],
+  ])("%s has valid frontmatter", (file, name) => {
+    const fm = frontmatter(file);
+    expect(fm.name).toBe(name);
+    expect(fm.description.length).toBeGreaterThan(20);
+  });
+  it.each(["flowchart", "sequence", "er", "c4", "aws", "bpmn"])("kinds/%s.md exists", (k) => {
+    expect(existsSync(join(root, "skills", "diagramming", "kinds", `${k}.md`))).toBe(true);
+  });
+  it("skills and agents never mention lint or check_diagram", () => {
+    for (const f of ["skills/diagramming/SKILL.md", "skills/diagramming/layout.md", "skills/diagramming/checklist.md", "skills/review/SKILL.md", "agents/diagram-reviewer.md"])
+      expect(readFileSync(join(root, f), "utf8"), f).not.toMatch(/lint|check_diagram/i);
+  });
+  it("reviewer agent is read-only", () => {
+    const tools = frontmatter("agents/diagram-reviewer.md").tools;
+    expect(tools).toContain("get_diagram");
+    expect(tools).toContain("screenshot");
+    expect(tools).not.toMatch(/patch_diagram|Write|Edit|add_note/);
+  });
 });
