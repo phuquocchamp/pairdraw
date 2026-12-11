@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,8 +88,11 @@ function brandIndex(html: string): string {
 
 const readText = (p: string) => readFile(p, 'utf8');
 
-export function startServer(port = PORT, host = HOST): Promise<Server> {
-  const server = createServer(async (req, res) => {
+// DEFAULT_QUERY as a query string, for callers that build the editor URL themselves (the daemon).
+export const EDITOR_QUERY = new URLSearchParams(DEFAULT_QUERY).toString();
+
+// Request handler of the editor. Mounted by startServer (standalone) and by the daemon's HTTP server.
+export async function handleRequest(req: IncomingMessage, res: ServerResponse, host = HOST): Promise<unknown> {
     try {
       const url = new URL(req.url ?? '/', `http://${host}`);
       const headers: Record<string, string> = {
@@ -120,11 +123,13 @@ export function startServer(port = PORT, host = HOST): Promise<Server> {
           await readText(join(here, 'diagent-config.js')),
           await readText(join(here, 'keys.js')),
           await readText(join(here, 'brand.js')),
+          await readText(join(here, 'sync.js')),
+          await readText(join(here, 'header.js')),
         ].join('\n');
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(body);
       }
-      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js') {
+      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js') {
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(await readText(join(here, url.pathname.slice(1))));
       }
@@ -160,10 +165,13 @@ export function startServer(port = PORT, host = HOST): Promise<Server> {
       res.writeHead(200, { ...headers, 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
       res.end(await readFile(file));
     } catch {
-      res.writeHead(500);
+      if (!res.headersSent) res.writeHead(500);
       res.end();
     }
-  });
+}
+
+export function startServer(port = PORT, host = HOST): Promise<Server> {
+  const server = createServer((req, res) => void handleRequest(req, res, host));
   return new Promise((ok, fail) => {
     server.once('error', fail);
     server.listen(port, host, () => ok(server));
