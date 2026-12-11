@@ -7,7 +7,10 @@
   },
   "scripts": {
     "test": "pnpm -r --if-present test",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "check:plugin-build": "node scripts/check-plugin-build.mjs",
+    "test:plugin-install": "node scripts/test-plugin-install.mjs"
   },
   "devDependencies": {
     "@diagent/spec": "workspace:*",
@@ -16,6 +19,7 @@
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "@xmldom/xmldom": "^0.9.12",
+    "esbuild": "0.28.2",
     "jsdom": "^31.1.0",
     "playwright-core": "^1.65.2",
     "tsx": "^4.23.15",

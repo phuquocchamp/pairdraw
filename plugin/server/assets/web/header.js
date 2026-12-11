@@ -1,0 +1,209 @@
+// Header of the tab editor (appended to PreConfig.js after sync.js; runtime only, vendor/drawio is untouched).
+//   Title spot: real file name (full path on hover) and the save state.
+//   Right of the menubar row: agent status pill and the agent notes badge with its panel.
+// Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
+// Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
+(function () {
+  if (!window.diagentSync) return;
+  var S = window.diagentSync;
+  var HOLD_MS = 700; // a pulse stays visible at least this long, however short the patch
+
+  var CSS = [
+    // drawio's own "Unsaved changes" status: the daemon saves, our state replaces it
+    '.geStatus { display: none !important; }',
+    '.geFilename { cursor: default !important; }',
+    '.dg-save { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-size: 12px; vertical-align: 3px; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
+    '.dg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; box-sizing: border-box; background: currentColor; }',
+    '.dg-save[data-state="saved"] .dg-dot { background: light-dark(#8a8f98, #6b7280); }',
+    '.dg-save[data-state="saving"] .dg-dot { background: light-dark(#c98a00, #e0a526); }',
+    '.dg-save[data-state="changed-on-disk"] .dg-dot { background: light-dark(#0b57d0, #52a5f6); }',
+    '.dg-save[data-state="offline"] .dg-dot { background: transparent; border: 1.5px solid light-dark(#d13438, #f1707b); }',
+    '.dg-right { position: absolute; right: 12px; top: 32px; height: 30px; display: flex; align-items: center; gap: 8px; font-size: 12px; z-index: 1; }',
+    '.dg-pill, .dg-notes { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 11px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; }',
+    '.dg-pill .dg-dot { background: #9aa0a6; }',
+    '.dg-pill[data-online="true"] .dg-dot { background: #2BD48F; }',
+    '.dg-pill[data-state="pulsing"] .dg-dot { animation: dg-pulse 1.1s ease-out infinite; }',
+    '@keyframes dg-pulse { 0% { box-shadow: 0 0 0 0 rgba(43, 212, 143, 0.65); } 100% { box-shadow: 0 0 0 7px rgba(43, 212, 143, 0); } }',
+    '@media (prefers-reduced-motion: reduce) { .dg-pill[data-state="pulsing"] .dg-dot { animation: none; box-shadow: 0 0 0 3px rgba(43, 212, 143, 0.4); } }',
+    '.dg-notes { cursor: pointer; }',
+    '.dg-notes .dg-dot { background: #9aa0a6; }',
+    '.dg-notes[data-count]:not([data-count="0"]) .dg-dot { background: #2BD48F; }',
+    '.dg-notes:hover, .dg-notes[aria-expanded="true"] { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
+    '.dg-notes:focus-visible, .dg-note:focus-visible { outline: 2px solid light-dark(var(--focus-color), var(--dark-focus-color)); outline-offset: 1px; }',
+    '.dg-panel { position: absolute; right: 12px; top: 62px; width: 380px; max-height: min(60vh, 480px); overflow-y: auto; box-sizing: border-box; padding: 4px; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 6px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 12px; z-index: 2000; white-space: normal; }',
+    '.dg-panel[hidden] { display: none; }',
+    '.dg-empty { padding: 10px 8px; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
+    '.dg-note { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }',
+    '.dg-note:hover { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
+    '.dg-note-head { display: flex; gap: 8px; align-items: baseline; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
+    '.dg-note[data-level="warning"] .dg-note-level { color: light-dark(#8a5a00, #f0c36d); font-weight: 600; }',
+    '.dg-note-text { margin-top: 2px; white-space: pre-wrap; word-break: break-word; }'
+  ].join('\n');
+
+  var LABELS = { saved: 'Saved', saving: 'Saving', 'changed-on-disk': 'Changed on disk', offline: 'Offline' };
+  var H = window.diagentHeader = { pillHistory: [], pillState: null };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var plural = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
+
+  window.diagentOnUi(function (ui) {
+    var style = el('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+
+    var name = S.file.split('/').pop();
+
+    // ---- title spot: file name, path on hover, save state ----
+    var saveEl = el('span', 'dg-save');
+    saveEl.setAttribute('role', 'status');
+    saveEl.setAttribute('aria-live', 'polite');
+    saveEl.appendChild(el('i', 'dg-dot'));
+    var saveText = el('span');
+    saveEl.appendChild(saveText);
+
+    function renderName() {
+      if (!ui.fname) return;
+      ui.fname.textContent = name;
+      ui.fname.setAttribute('title', S.file);
+      if (!saveEl.parentNode) ui.fname.parentNode.appendChild(saveEl);
+      document.title = name + ' - ' + ui.editor.appName;
+    }
+    var descriptorChanged = ui.descriptorChanged;
+    ui.descriptorChanged = function () {
+      var r = descriptorChanged.apply(this, arguments);
+      renderName();
+      return r;
+    };
+    var updateTitle = ui.updateDocumentTitle;
+    ui.updateDocumentTitle = function () {
+      var r = updateTitle.apply(this, arguments);
+      document.title = name + ' - ' + ui.editor.appName;
+      return r;
+    };
+    function renderSave() {
+      saveEl.setAttribute('data-state', S.status);
+      saveText.textContent = LABELS[S.status] || S.status;
+    }
+    S.on('status', renderSave);
+    renderSave();
+    renderName();
+
+    // ---- right side of the menubar row ----
+    var right = el('div', 'dg-right');
+    var pill = el('span', 'dg-pill');
+    pill.setAttribute('role', 'status');
+    var agentDot = el('i', 'dg-dot');
+    var pillText = el('span');
+    pill.appendChild(agentDot);
+    pill.appendChild(pillText);
+    var badge = el('button', 'dg-notes');
+    badge.type = 'button';
+    badge.setAttribute('aria-haspopup', 'dialog');
+    badge.setAttribute('aria-expanded', 'false');
+    badge.appendChild(el('i', 'dg-dot'));
+    var badgeText = el('span');
+    badge.appendChild(badgeText);
+    var panel = el('div', 'dg-panel');
+    panel.hidden = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Agent notes');
+    right.appendChild(pill);
+    right.appendChild(badge);
+    ui.menubarContainer.appendChild(right);
+    H.right = right; // activity.js adds its button here
+    ui.menubarContainer.parentNode.appendChild(panel); // not in the menubar: it clips its children
+
+    var pulseUntil = 0;
+    var pulseTimer = null;
+    function renderPill() {
+      var a = S.agent;
+      var now = Date.now();
+      var pulsing = a.online && (a.applying || now < pulseUntil);
+      var state = !a.online ? 'offline' : pulsing ? 'pulsing' : 'online';
+      pill.setAttribute('data-online', a.online ? 'true' : 'false');
+      pill.setAttribute('data-state', state);
+      pillText.textContent = a.online ? 'Agent connected' : 'Agent offline';
+      if (H.pillState !== state) {
+        H.pillState = state;
+        H.pillHistory.push({ state: state, at: now });
+      }
+    }
+    S.on('agent', function (a) {
+      if (a.applying) {
+        pulseUntil = Date.now() + HOLD_MS;
+        clearTimeout(pulseTimer);
+      }
+      renderPill();
+      if (!a.applying && Date.now() < pulseUntil) {
+        clearTimeout(pulseTimer);
+        pulseTimer = setTimeout(renderPill, pulseUntil - Date.now() + 5);
+      }
+    });
+    renderPill();
+
+    function select(note) {
+      var g = ui.editor.graph, m = g.model;
+      var cells = (note.ids || []).map(function (id) { return m.getCell(id); }).filter(function (c) { return c != null; });
+      g.setSelectionCells(cells);
+      if (cells.length) g.scrollCellToVisible(cells[0], true);
+    }
+
+    function clock(at) {
+      var d = new Date(at);
+      var two = function (n) { return (n < 10 ? '0' : '') + n; };
+      return two(d.getHours()) + ':' + two(d.getMinutes());
+    }
+
+    // Notes are agent supplied: always set with textContent, never as HTML.
+    function renderPanel() {
+      panel.textContent = '';
+      if (!S.notes.length) {
+        panel.appendChild(el('div', 'dg-empty', 'No notes from the agent'));
+        return;
+      }
+      S.notes.slice().reverse().forEach(function (note) {
+        var row = el('button', 'dg-note');
+        row.type = 'button';
+        row.setAttribute('data-level', note.level);
+        var head = el('div', 'dg-note-head');
+        head.appendChild(el('span', 'dg-note-time', clock(note.at)));
+        head.appendChild(el('span', 'dg-note-level', note.level === 'warning' ? 'Warning' : 'Note'));
+        row.appendChild(head);
+        row.appendChild(el('div', 'dg-note-text', note.text));
+        row.addEventListener('click', function () { select(note); });
+        panel.appendChild(row);
+      });
+    }
+
+    function renderBadge() {
+      var n = S.notes.length;
+      badgeText.textContent = plural(n, 'note');
+      badge.setAttribute('data-count', String(n));
+      if (!panel.hidden) renderPanel();
+    }
+    function togglePanel(open) {
+      panel.hidden = !open;
+      badge.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) renderPanel();
+    }
+    badge.addEventListener('click', function (e) {
+      e.stopPropagation();
+      togglePanel(panel.hidden);
+    });
+    document.addEventListener('mousedown', function (e) {
+      if (!panel.hidden && !panel.contains(e.target) && !badge.contains(e.target)) togglePanel(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !panel.hidden) togglePanel(false);
+    });
+    // Cmd/Ctrl+Shift+L (keys.js diagentNotes) toggles the notes panel.
+    window.addEventListener('diagent:notes', function () { togglePanel(panel.hidden); });
+    S.on('notes', renderBadge);
+    renderBadge();
+  });
+})();
