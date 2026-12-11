@@ -1,0 +1,45 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/plugin
+
+ ✓ test/hooks.test.ts > SessionStart > injects rules when cwd has a .drawio file 74ms
+ ✓ test/hooks.test.ts > SessionStart > injects rules when cwd has .diagent/ 74ms
+ ✓ test/hooks.test.ts > SessionStart > is silent in an unrelated dir 81ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Write and Edit on .drawio 198ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Write on other files 179ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo "<mxfile/>" > a.drawio 136ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo x >> docs/flow.drawio 112ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cat in.xml > '/p/my flow.drawio' 102ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo x>a.drawio 71ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: printf x | tee a.drawio 111ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: tee -a a.drawio < in.xml 83ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed -i 's/a/b/' a.drawio 83ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed -i.bak 's/a/b/' a.drawio 117ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed --in-place -e 's/a/b/' a.drawio 119ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cp template.xml a.drawio 88ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: mv /tmp/out.xml a.drawio 122ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cd d && echo x > a.drawio 79ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: cat a.drawio 95ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: ls *.drawio 111ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: grep mxCell a.drawio > found.txt 100ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: cp a.drawio backup.txt 106ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: mv a.drawio b.xml 109ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: sed 's/a/b/' a.drawio 84ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: sed -n '1,5p' a.drawio 70ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: wc -l a.drawio | tee count.txt 69ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: echo hi > out.txt 74ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: npm test 71ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: diff a.drawio b.drawio 2>&1 84ms
+ ✓ test/hooks.test.ts > PostToolUse > blocks with reason listing errors (content-block array) 355ms
+ ✓ test/hooks.test.ts > PostToolUse > accepts { content: [...] } and raw JSON string shapes 1260ms
+ ✓ test/hooks.test.ts > PostToolUse > sends warnings only via additionalContext 215ms
+ ✓ test/hooks.test.ts > PostToolUse > is silent with no issues or unparsable output 152ms
+ ✓ test/hooks.test.ts > Stop > blocks when errors remain (DIAGENT_STATE) 84ms
+ ✓ test/hooks.test.ts > Stop > reads .diagent/run/session-<id>.json by default 78ms
+ ✓ test/hooks.test.ts > Stop > respects stop_hook_active 96ms
+ ✓ test/hooks.test.ts > Stop > allows stop with warnings only, or no state file 165ms
+
+ Test Files  1 passed (1)
+      Tests  36 passed (36)
+   Start at  22:57:04
+   Duration  5.38s (tests 100%)
+

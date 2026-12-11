@@ -1,0 +1,37 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#0d1117;color:#e6edf3;font:13px/1.45 ui-monospace,Menlo,monospace"><div style="padding:20px 28px;width:1000px"><h2 style="font:600 18px system-ui;color:#58a6ff;margin:0 0 12px">T6 transport tests (vitest, verbose)</h2><pre style="margin:0;white-space:pre-wrap">
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/daemon
+
+ ✓ test/transport.test.ts > files and modes > socket and token are 0600 11ms
+ ✓ test/transport.test.ts > files and modes > a second daemon on the same home does not start 9ms
+ ✓ test/transport.test.ts > stale lock recovery > restarts after kill -9 of the daemon process 749ms
+ ✓ test/transport.test.ts > simultaneous start on a stale lock > exactly one of six daemons survives 1604ms
+ ✓ test/transport.test.ts > per-file serial queue > same file applies in order, different files overlap 106ms
+ ✓ test/transport.test.ts > session.status > reports touched files and issues per session 9ms
+ ✓ test/transport.test.ts > session.status > rejects invalid patches 14ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > no token -> 401 34ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > foreign Origin -> 403, even with a valid token 10ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > valid token and own Origin -> 200, rpc works 14ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > WebSocket: rejected without token or with foreign Origin, works otherwise 11ms
+ ✓ test/transport.test.ts > idle shutdown > closes and removes socket and lock after idleMs 156ms
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  23:00:01
+   Duration  3.16s (tests 92%, import 6%, transform 1%)
+
+
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/packages/mcp
+
+ ✓ test/mcp.test.ts > diagent mcp > two clients started at once share ONE daemon 1259ms
+ ✓ test/mcp.test.ts > diagent mcp > dangling edge returns the L0 error issue 3234ms
+ ✓ test/mcp.test.ts > diagent mcp > rejects invalid input via zod 389ms
+ ✓ test/mcp.test.ts > diagent mcp > screenshot returns image content 497ms
+ ✓ test/mcp.test.ts > diagent mcp > recovers from a killed daemon (kill -9, stale lock) by respawning 1584ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  23:00:05
+   Duration  7.82s (tests 94%, import 6%)
+
+</pre></div>

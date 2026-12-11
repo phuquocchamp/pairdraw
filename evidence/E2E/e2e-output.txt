@@ -1,0 +1,64 @@
+patch_diagram: {
+  "ok": true,
+  "applied": 10,
+  "issues": [
+    {
+      "rule": "L1.label-overflow",
+      "severity": "warning",
+      "ids": [
+        "user"
+      ],
+      "message": "Label of \"user\" extends 21.0px outside its shape",
+      "hint": "Enlarge the shape, shorten the label or reduce the font size",
+      "page": "p1"
+    },
+    {
+      "rule": "L1.label-overlap",
+      "severity": "warning",
+      "ids": [
+        "e1",
+        "user"
+      ],
+      "message": "Label of \"e1\" overlaps label of \"user\"",
+      "hint": "Move the label or the other element apart, or shorten the label",
+      "page": "p1"
+    }
+  ]
+} (2105 ms, includes daemon + Chrome cold start 258 ms connect)
+patch_diagram (warm, relabel): {
+  "ok": true,
+  "applied": 1,
+  "issues": [
+    {
+      "rule": "L1.label-overflow",
+      "severity": "warning",
+      "ids": [
+        "user"
+      ],
+      "message": "Label of \"user\" extends 21.0px outside its shape",
+      "hint": "Enlarge the shape, shorten the label or reduce the font size",
+      "page": "p1"
+    },
+    {
+      "rule": "L1.label-overlap",
+      "severity": "warning",
+      "ids": [
+        "e1",
+        "user"
+      ],
+      "message": "Label of \"e1\" overlaps label of \"user\"",
+      "hint": "Move the label or the other element apart, or shorten the label",
+      "page": "p1"
+    }
+  ]
+} (23 ms)
+get_diagram nodes: user:User, web:Web app, api:API, db:Postgres, cache:Redis cache
+get_diagram edges: user->web, web->api, api->db, api->cache
+screenshot: image/png 7851 bytes
+file on disk has cache label: true
+
+$ node packages/lint/src/cli.ts arch.drawio
+/private/tmp/claude-1574288596/s/612464129103/scratchpad/e2e/hT932nl/arch.drawio: ok
+
+0 error(s), 0 warning(s) in 1 file(s) 
+exit=0

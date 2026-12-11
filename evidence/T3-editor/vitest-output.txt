@@ -1,0 +1,53 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/web
+
+ ✓ test/keys.test.ts > Excalidraw preset (default) > uses the excalidraw preset by default 719ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > r: rectangle 768ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 2: rectangle 726ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > d: rhombus 723ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 3: rhombus 719ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > o: ellipse 711ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 4: ellipse 710ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > a: arrow (edge with arrowhead) 719ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 5: arrow (edge with arrowhead) 717ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > l: line (edge without arrowhead) 720ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 6: line (edge without arrowhead) 726ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > t: text, label editing starts 715ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 8: text, label editing starts 721ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > p: freehand drawing mode 719ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 7: freehand drawing mode 719ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > e: eraser tool deletes the clicked cell 737ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 0: eraser tool deletes the clicked cell 737ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > v: select tool leaves hand mode 713ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 1: select tool leaves hand mode 715ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > h: hand tool turns pan mode on 706ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > letter tool keys work while a cell is selected (drawio would type a label) 714ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > q: tool lock repeats the tool on canvas clicks, off by default 748ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Tab and Shift+Tab cycle rectangle, rhombus, ellipse 742ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Tab keeps its normal focus behavior with an empty selection 722ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Shift+1 fits all, Shift+2 fits the selection 1346ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Alt+z: zen mode hides the side panels and toggles back 2583ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > agent keys log and dispatch a CustomEvent, replacing drawio Ctrl+K and Ctrl+Shift+L 740ms
+ ✓ test/keys.test.ts > keyboard-only diagram > builds a small flow with the keyboard 5241ms
+ ✓ test/keys.test.ts > keyboard-only diagram > shows the Help > Keyboard Shortcuts sheet without leaving 127.0.0.1 3174ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > has only the agent shortcuts configured 719ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing 779ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > agent keys still dispatch events 710ms
+ ✓ test/editor.test.ts > editor shell > loads with no storage dialog and no cloud mode 2160ms
+stdout | test/editor.test.ts > editor shell > File menu and its submenus have no cloud entries
+File menu entries: {"File":["New...","Open from","Save⌘+S","Save as...⌘+⇧+S","Rename...","Import from","Export as","New Library","Open Library from","Properties...","Page Setup...","Print...⌘+P","Close"],"Open from":["Device..."],"Import from":["Device..."],"Export as":["PNG...","JPEG...","WebP...","Animation...","SVG...","PDF...","HTML...","XML...","URL...","JSON..."]}
+
+ ✓ test/editor.test.ts > editor shell > File menu and its submenus have no cloud entries 7038ms
+ ✓ test/editor.test.ts > editor shell > registers no service worker 4109ms
+ ✓ test/editor.test.ts > editor shell > has an empty plugin list and loads no plugin file by default 2080ms
+ ✓ test/editor.test.ts > editor shell > allows only anonymize as an opt-in plugin 4115ms
+stdout | test/editor.test.ts > editor shell > makes only 127.0.0.1 requests and the CSP blocks others
+requests: 15, hosts: ["127.0.0.1:4803"]
+
+ ✓ test/editor.test.ts > editor shell > makes only 127.0.0.1 requests and the CSP blocks others 3033ms
+
+ Test Files  2 passed (2)
+      Tests  38 passed (38)
+   Start at  23:11:40
+   Duration  61.71s (tests 99%, import 1%)
+

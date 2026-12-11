@@ -1,0 +1,95 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/plugin
+
+ ✓ test/hooks.test.ts > SessionStart > injects rules when cwd has a .drawio file 90ms
+ ✓ test/hooks.test.ts > SessionStart > injects rules when cwd has .diagent/ 94ms
+ ✓ test/hooks.test.ts > SessionStart > is silent in an unrelated dir 75ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Write and Edit on .drawio 142ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Write on other files 128ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo "<mxfile/>" > a.drawio 86ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo x >> docs/flow.drawio 80ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cat in.xml > '/p/my flow.drawio' 84ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: echo x>a.drawio 85ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: printf x | tee a.drawio 82ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: tee -a a.drawio < in.xml 83ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed -i 's/a/b/' a.drawio 84ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed -i.bak 's/a/b/' a.drawio 126ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: sed --in-place -e 's/a/b/' a.drawio 70ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cp template.xml a.drawio 70ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: mv /tmp/out.xml a.drawio 72ms
+ ✓ test/hooks.test.ts > PreToolUse > denies Bash write: cd d && echo x > a.drawio 88ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: cat a.drawio 75ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: ls *.drawio 67ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: grep mxCell a.drawio > found.txt 67ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: cp a.drawio backup.txt 69ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: mv a.drawio b.xml 70ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: sed 's/a/b/' a.drawio 73ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: sed -n '1,5p' a.drawio 77ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: wc -l a.drawio | tee count.txt 75ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: echo hi > out.txt 83ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: npm test 67ms
+ ✓ test/hooks.test.ts > PreToolUse > allows Bash: diff a.drawio b.drawio 2>&1 69ms
+ ✓ test/hooks.test.ts > PostToolUse > blocks with reason listing errors (content-block array) 81ms
+ ✓ test/hooks.test.ts > PostToolUse > accepts { content: [...] } and raw JSON string shapes 164ms
+ ✓ test/hooks.test.ts > PostToolUse > sends warnings only via additionalContext 91ms
+ ✓ test/hooks.test.ts > PostToolUse > is silent with no issues or unparsable output 137ms
+ ✓ test/hooks.test.ts > session recording (PostToolUse) > records the touched file and latest errors, creating dirs 88ms
+ ✓ test/hooks.test.ts > session recording (PostToolUse) > replaces the issues of a file on the next call and keeps other files 282ms
+ ✓ test/hooks.test.ts > session recording (PostToolUse) > records nothing without tool_input.file 136ms
+ ✓ test/hooks.test.ts > Stop > allows when there is no session file 66ms
+ ✓ test/hooks.test.ts > Stop > daemon down: L0 fallback blocks on errors, listing them per file 140ms
+ ✓ test/hooks.test.ts > Stop > daemon down: allows a valid diagram and skips a missing file 160ms
+ ✓ test/hooks.test.ts > Stop > respects stop_hook_active 103ms
+ ✓ test/hooks.test.ts > Stop > fake daemon socket > uses the daemon answer (not L0) and blocks on its errors 95ms
+ ✓ test/hooks.test.ts > Stop > fake daemon socket > allows when the daemon reports only warnings 356ms
+ ✓ test/hooks.test.ts > Stop > fake daemon socket > a socket that accepts but never answers: falls back or exits within the 5 s budget 5147ms
+ ✓ test/hooks.test.ts > Stop > stale socket path (file, nobody listening) does not hang and falls back to L0 185ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: python3 -c "open('a.drawio','w').write('<mxfile/>')" 75ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: python -c 'open("docs/a.drawio", "a").write(x)' 90ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: python3 -c "open('a.drawio', mode='w').write('x')" 125ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: python3 -c "from pathlib import Path; Path('a.drawio').write_text('x')" 84ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: python3 - <<'EOF'
+with open('a.drawio', 'w') as f:
+    f.write('x')
+EOF 91ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: perl -i -pe 's/a/b/' a.drawio 83ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: perl -pi.bak -e 's/a/b/' a.drawio 90ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: ruby -e "File.write('a.drawio', 'x')" 86ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: ruby -e "File.open('a.drawio', 'w') { |f| f << 'x' }" 83ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: node -e "require('fs').writeFileSync('a.drawio','x')" 88ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: node -e "require('fs').appendFileSync('a.drawio','x')" 95ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: dd if=in.xml of=a.drawio 102ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: dd of=/p/a.drawio bs=1k < in.xml 103ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: rsync -a build/out.xml a.drawio 88ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: rsync -av src/ user@host:/x/a.drawio 93ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: install -m 644 in.xml a.drawio 97ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: truncate -s 0 a.drawio 101ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: echo x >| a.drawio 96ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > denies: cat in.xml >| docs/a.drawio 88ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: python3 -c "print(open('a.drawio').read())" 84ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: python3 -c "open('a.drawio','r').read()" 137ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: python3 -c "open('out.txt','w').write(open('a.drawio').read())" 85ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: python3 -c "from pathlib import Path; print(Path('a.drawio').read_text())" 74ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: python3 script.py --check 80ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: perl -i -pe 's/a/b/' a.txt 74ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: perl -ne 'print if /mxCell/' a.drawio 81ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: ruby -e "puts File.read('a.drawio')" 79ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: ruby -e "File.write('out.txt', 'x')" 94ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: node -e "console.log(require('fs').readFileSync('a.drawio','utf8').length)" 79ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: node -e "require('fs').writeFileSync('out.json','x')" 84ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: node scripts/build.js && ls node_modules 73ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: dd if=a.drawio of=backup.bin 78ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: dd if=/dev/zero of=disk.img bs=1k count=1 83ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: rsync -a a.drawio backup/ 79ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: rsync -a src/ dest/ 82ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: install -m 755 tool /usr/local/bin/tool 84ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: truncate -s 0 app.log 75ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: echo x >| out.txt 83ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: cat a.drawio | head -5 72ms
+ ✓ test/hooks.test.ts > PreToolUse Bash: script and tool writes > allows: echo a || echo b > out.txt 102ms
+
+ Test Files  1 passed (1)
+      Tests  83 passed (83)
+   Start at  23:33:13
+   Duration  13.25s (tests 100%)
+

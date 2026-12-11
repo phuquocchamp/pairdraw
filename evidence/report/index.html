@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Diagent prototype results</title>
+<meta name="claude:search" content="Báo cáo kết quả prototype Diagent: sáu task chạy song song (engine drawio headless, đồng bộ engine với tab, tab editor và phím tắt, lint L0, plugin Claude Code, daemon và MCP), kèm ảnh chụp bằng chứng, số test và các lỗ hổng còn lại. Trang dạng báo cáo kỹ thuật với bảng tổng kết và ảnh chụp màn hình.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#e8f3ee);--mute:light-dark(#4a5550,#9fb5ab);--em:#00a86b;--pink:light-dark(#ffd6e0,#4a2330);--line:light-dark(#dfe5e2,#1d3a2e);--panel:light-dark(#f4f8f6,#0a2118)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 16px}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 12px}
+h3{font-size:19px;margin:22px 0 6px}
+p{max-width:70ch}
+img{max-width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:#fff}
+figure{margin:0}figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+code{font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.hero{background:var(--em);color:#04140d}
+.hero .grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero p{font-size:18px}
+.hero img{border:0;max-height:420px;width:auto;margin:auto;box-shadow:0 18px 0 -6px #04140d22}
+.flow{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 0;padding:0;list-style:none}
+.flow li{background:#fff;color:#04140d;padding:6px 10px;border-radius:4px;font-weight:600;font-size:14px}
+.figs{display:flex;flex-wrap:wrap;gap:28px 40px;margin-top:22px}
+.figs>div{flex:1 1 180px}.figs>div:last-child{flex:2 1 280px}
+.big{font-size:clamp(44px,7vw,80px);font-weight:800;line-height:1}
+.lbl{font-size:15px;color:#04140d}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute)}
+td b{font-weight:800}
+.ok{color:var(--em);font-weight:800}.warn{background:var(--pink);padding:1px 6px;border-radius:4px;font-weight:600}
+nav{display:flex;gap:18px;padding:12px 0;font-weight:600}nav a{color:var(--ink);flex:none}
+.task{border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin-top:16px}
+ul{padding-left:20px;max-width:80ch}li{margin:4px 0}
+.gaps{background:var(--pink)}
+.gaps li{margin:8px 0}
+@media(max-width:760px){.hero .grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band hero"><div class="in grid">
+  <div>
+    <h1>Kiến trúc daemon + engine drawio headless chạy được end to end</h1>
+    <p>Sáu task prototype chạy song song. Cả năm câu hỏi trong mục 11 của plan đều đã có câu trả lời bằng code và test thật. Agent gọi MCP, daemon tự khởi động, drawio chưa sửa dòng nào vẽ sơ đồ, ghi ra file, lint L0 kiểm tra lại.</p>
+    <ul class="flow"><li>MCP stdio</li><li>daemon (socket, token)</li><li>Chromium headless</li><li>drawio v32.8.3 + bridge.js</li><li>.drawio trên đĩa</li><li>lint L0</li></ul>
+    <div class="figs">
+      <div><div class="big">132</div><div class="lbl">test pass, mình đã tự chạy lại từng bộ</div></div>
+      <div><div class="big">11 ms</div><div class="lbl">patch qua MCP khi đã ấm (lần đầu 1,6 s gồm khởi động Chrome)</div></div>
+    </div>
+  </div>
+  <figure><img src="img/E2E/01-mcp-real-engine.png" alt="Sơ đồ User, Web app, API, Postgres, Redis cache do engine drawio headless vẽ từ patch_diagram"><figcaption style="color:#04140d">Ảnh do tool <code>screenshot</code> của MCP trả về, sau một <code>patch_diagram</code> gồm 10 op và layout.</figcaption></figure>
+</div></section>
+
+<section class="band"><div class="in">
+  <nav class="scroll"><a href="#bang">Tổng kết</a><a href="#t1">T1 Engine</a><a href="#t2">T2 Đồng bộ</a><a href="#t3">T3 Editor</a><a href="#t4">T4 Lint</a><a href="#t5">T5 Plugin</a><a href="#t6">T6 Daemon</a><a href="#gaps">Việc tiếp theo</a></nav>
+
+  <h2 id="bang">Mỗi task trả lời một câu hỏi của plan</h2>
+  <table class="stack">
+    <thead><tr><th>Task</th><th>Câu hỏi (plan mục 11)</th><th>Kết quả</th><th>Test</th></tr></thead>
+    <tbody>
+      <tr><td><b>T1</b> Engine + bridge</td><td>1. drawio chạy headless, <code>applyOps</code> qua bridge? 4. Độ trễ?</td><td><span class="ok">Được.</span> Khởi động 1,1 s. Patch 3 op: median 1,7 ms, p95 2,9 ms. Có lưu file: median 8,2 ms</td><td>12/12</td></tr>
+      <tr><td><b>T2</b> Đồng bộ engine ↔ tab</td><td>2. <code>diffPages</code>/<code>patchPages</code> đồng bộ hai chiều, patch = 1 bước undo?</td><td><span class="ok">Được</span>, trừ khi hai bên cùng sửa một thuộc tính của cùng một phần tử: <span class="warn">không hội tụ</span></td><td>6/6</td></tr>
+      <tr><td><b>T3</b> Tab editor + phím</td><td>3. Tắt cloud/plugin/PWA chỉ bằng config? Preset phím Excalidraw?</td><td><span class="ok">Được</span>, không sửa lõi. Riêng phím thì cần thêm action runtime</td><td>38/38</td></tr>
+      <tr><td><b>T4</b> Lint L0 nhẹ</td><td>Lint không cần trình duyệt, đủ nhanh cho hook và CI?</td><td><span class="ok">Được.</span> 10 luật, 2001 cell mất 11 đến 17 ms</td><td>21/21</td></tr>
+      <tr><td><b>T5</b> Plugin + hook</td><td>5. Model thấy gì khi <code>PostToolUse</code> trả <code>block</code>?</td><td><span class="ok">Đã đo bằng phiên chạy thật.</span> Kết quả gốc của tool, rồi một message riêng chứa lý do</td><td>36/36</td></tr>
+      <tr><td><b>T6</b> Daemon + MCP</td><td>Một daemon cho mỗi máy, proxy stdio tự khởi động daemon, bảo mật</td><td><span class="ok">Được.</span> Có khoá, khôi phục sau crash, đúng thứ tự theo file, token, Origin</td><td>17/17</td></tr>
+      <tr><td><b>E2E</b> Nối tất cả</td><td>MCP → daemon → engine thật → file → lint</td><td><span class="ok">Được</span> sau khi sửa 1 lỗi tích hợp (bên dưới)</td><td>smoke</td></tr>
+    </tbody>
+  </table>
+  <p style="font-size:14px;color:var(--mute)">Cộng thêm 2 test của <code>packages/spec</code>. Mọi số liệu lấy từ REPORT.md của từng task và từ lần mình chạy lại.</p>
+
+  <h3>Lỗi tích hợp tìm thấy khi nối các phần</h3>
+  <p>Test riêng của T1 đều pass, nhưng daemon không khởi động được với engine thật. <code>engine.ts</code> dùng parameter property của TypeScript (<code>constructor(private opts)</code>). Vitest transpile được cú pháp này, còn Node chạy file <code>.ts</code> trực tiếp (chỉ bỏ type) thì không. Mình đã sửa thành field thường, sau đó cả 16 test của daemon và bài test E2E đều pass.</p>
+</div></section>
+
+<section class="band task" id="t1"><div class="in">
+  <h2>T1: drawio gốc chạy trong Chrome headless, bridge lộ ra API ổn định</h2>
+  <ul>
+    <li>Tham số URL: <code>offline=1&amp;local=1&amp;stealth=1&amp;splash=0&amp;plugins=0&amp;gapi=0&amp;od=0&amp;gh=0&amp;gl=0&amp;tr=0</code>. Chặn mọi request ra ngoài 127.0.0.1 và không có request nào bị chặn.</li>
+    <li><b>Sửa plan:</b> drawio v32.8.3 không còn <code>mxHierarchicalLayout</code>, tree hay organic kiểu cũ. Layout dùng ELK qua <code>graph.createLayouts</code>, chạy đồng bộ nên mỗi patch vẫn là 1 bước undo.</li>
+    <li>Pin: chạy layout trên toàn bộ, rồi trả các node đã ghim về đúng toạ độ cũ. Hạn chế: node khác có thể đè lên node đã ghim (xem ảnh).</li>
+    <li>ID trùng bị từ chối, vì drawio sẽ âm thầm đổi tên. Patch lỗi được rollback toàn bộ (<code>ok=false</code>).</li>
+    <li>Lấy <code>EditorUi</code> bằng cách bọc <code>App.main</code>. Cách này phụ thuộc vào mã nội bộ của drawio.</li>
+  </ul>
+  <div class="two">
+    <figure><img src="img/T1-engine/01-diagram-after-ops.png" alt="Sơ đồ tạo hoàn toàn qua applyOps"><figcaption>Sơ đồ tạo hoàn toàn qua <code>applyOps</code>, rồi chạy layout.</figcaption></figure>
+    <figure><img src="img/T1-engine/02-pinned-layout.png" alt="Layout giữ nguyên toạ độ của Root và B đã ghim"><figcaption>Root và B đã ghim đứng yên, các node còn lại được xếp lại.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band task" id="t2"><div class="in">
+  <h2>T2: đồng bộ bằng diff/patch của drawio dùng được, cần một điểm quyết định thứ tự</h2>
+  <table class="stack">
+    <thead><tr><th>Kịch bản</th><th>Kết quả</th></tr></thead>
+    <tbody>
+      <tr><td>Engine thêm 3 node + 1 edge trong 1 lần cập nhật</td><td><span class="ok">Được</span>, không bị gửi ngược lại</td></tr>
+      <tr><td>Người kéo và đổi tên node trong tab</td><td><span class="ok">Được</span>, hash của hai bên khớp</td></tr>
+      <tr><td>Hai bên cùng sửa hai phần tử khác nhau</td><td><span class="ok">Được</span></td></tr>
+      <tr><td>Hai bên cùng sửa một phần tử, khác thuộc tính</td><td><span class="ok">Được</span></td></tr>
+      <tr><td>Hai bên cùng sửa một phần tử, cùng thuộc tính</td><td><span class="warn">Không hội tụ</span>: hai bên đổi chỗ giá trị cho nhau</td></tr>
+      <tr><td>Một lần Cmd+Z trong tab sau patch của engine</td><td><span class="ok">Được</span>: gỡ cả patch 4 phần tử, nhờ <code>DrawioFile.patch(..., undoable=true)</code></td></tr>
+      <tr><td>Độ trễ khứ hồi (sơ đồ nhỏ)</td><td>median 4,4 ms, p95 14,8 ms. Patch 100 node: 40 ms</td></tr>
+    </tbody>
+  </table>
+  <p><b>Đề xuất:</b> daemon là nơi duy nhất quyết định thứ tự. Khi xung đột cùng thuộc tính thì bên engine thắng, và daemon gửi lại phần chênh lệch cho tab. Mỗi message kèm checksum (<code>getHashValueForPages</code>), lệch thì đồng bộ lại toàn bộ.</p>
+  <div class="two">
+    <figure><img src="img/T2-sync/02-after-engine-patch-tab.png" alt="Engine và tab hiển thị cùng sơ đồ sau patch"><figcaption>Sau patch từ engine: tab (phải) giống hệt engine (trái).</figcaption></figure>
+    <figure><img src="img/T2-sync/04-after-undo.png" alt="Sau một lần undo trong tab"><figcaption>Một lần undo trong tab gỡ toàn bộ patch, và engine cũng nhận thay đổi đó.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band task" id="t3"><div class="in">
+  <h2>T3: tab editor chỉ dùng tài nguyên local, có preset phím Excalidraw, không sửa lõi</h2>
+  <ul>
+    <li>Server chuyển hướng <code>/</code> sang <code>?offline=1&amp;local=1&amp;plugins=0&amp;pwa=0&amp;splash=0&amp;stealth=1</code>. Header CSP <code>connect-src 'self'</code>. Cả 15 request đều đi tới 127.0.0.1.</li>
+    <li>Config được nối vào sau <code>PreConfig.js</code>, đúng hook mà drawio có tài liệu. Plugin <code>anonymize</code> chỉ nạp khi bật bằng cờ.</li>
+    <li><code>keyboardShortcuts</code> không đủ. Cần thêm action runtime cho: phím chữ khi đang chọn phần tử (mặc định drawio dùng để gõ nhãn), <code>Tab</code> (cần listener ở capture phase), <code>Q</code> khoá tool, tẩy (drawio không có công cụ tẩy).</li>
+    <li>drawio không có tool kiểu "chọn tool rồi kéo để vẽ": phím tool chèn shape ngay lập tức. Muốn kéo để vẽ thì phải sửa lõi.</li>
+    <li><span class="warn">Pháp lý:</span> UI vẫn hiện logo drawio (góc trên bên trái). Theo plan thì phải thay trước khi phát hành.</li>
+  </ul>
+  <div class="two">
+    <figure><img src="img/T3-editor/03-shapes-drawn-with-keys.png" alt="Flowchart vẽ hoàn toàn bằng bàn phím"><figcaption>Flowchart dựng hoàn toàn bằng phím: R, Alt+Shift+Mũi tên, Tab, T.</figcaption></figure>
+    <figure><img src="img/T3-editor/02-file-menu-no-cloud.png" alt="Menu File chỉ còn Device"><figcaption>Menu File: Open from và Import from chỉ còn Device.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band task" id="t4"><div class="in">
+  <h2>T4: lint L0 chạy bằng Node thuần, đủ nhanh để dùng trong hook</h2>
+  <p>10 luật <code>L0.*</code>. Đọc được file không nén, nén (base64 + deflate), nhiều page, và <code>&lt;mxGraphModel&gt;</code> trần. 15 fixture, mỗi luật có một fixture chỉ kích hoạt đúng luật đó. CLI trả exit code 1 khi có lỗi mức error.</p>
+  <figure><img src="img/T4-lint/01-cli-output.png" alt="Output CLI lint trên 15 fixture"><figcaption>Output thật của <code>node packages/lint/src/cli.ts test/fixtures/lint/*.drawio</code>: 8 lỗi, 3 cảnh báo.</figcaption></figure>
+</div></section>
+
+<section class="band task" id="t5"><div class="in">
+  <h2>T5: block từ PostToolUse đến model dưới dạng message riêng, và model tự đi sửa lỗi</h2>
+  <ul>
+    <li>Model nhận được kết quả gốc của tool, theo sau là một message có tiền tố <code>PostToolUse:mcp__plugin_diagent_diagent__patch_diagram hook blocking error from command: ...</code> rồi tới <code>reason</code>. Model hiểu đây là yêu cầu sửa lỗi bằng <code>patch_diagram</code>.</li>
+    <li>Đã xác nhận từ tài liệu Claude Code: thư mục <code>bin/</code> của plugin có trên PATH của tool Bash (không có trên PATH của hook). Tên tool <code>mcp__plugin_diagent_diagent__*</code> đúng.</li>
+    <li><code>claude plugin validate</code>: pass. Còn thiếu README, LICENSE và icon.</li>
+    <li>Cách nhận diện lệnh Bash ghi vào <code>.drawio</code> chỉ là heuristic: bỏ sót <code>python -c</code>, <code>dd of=</code>, <code>rsync</code>, biến shell.</li>
+    <li>Agent T5 đã thử chạy <code>claude -p</code> với <code>bypassPermissions</code> nhưng bị chặn, sau đó dùng <code>--allowedTools</code>. Hai lần chạy thật tốn khoảng 0,3 USD.</li>
+  </ul>
+  <div class="two">
+    <figure><img src="img/T5-plugin/02-posttooluse-block-transcript.png" alt="Transcript khi PostToolUse block"><figcaption>Đoạn transcript thật: thứ model nhìn thấy sau khi hook block.</figcaption></figure>
+    <figure><img src="img/T5-plugin/01-hook-tests.png" alt="Kết quả test hook"><figcaption>36 test hook, gồm 23 ca nhận diện lệnh Bash.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band task" id="t6"><div class="in">
+  <h2>T6: một daemon cho mỗi máy, proxy MCP tự khởi động và kết nối lại</h2>
+  <ul>
+    <li>Hai client MCP khởi động cùng lúc: chỉ có 1 daemon. 6 lần khởi động đồng thời trên lockfile cũ: vẫn chỉ 1 daemon. Khôi phục được sau <code>kill -9</code>.</li>
+    <li>Patch trên cùng một file chạy đúng thứ tự, các file khác nhau chạy song song. Socket và token có quyền 0600. Thiếu token trả 401, Origin lạ trả 403.</li>
+    <li><code>session.status</code> trả về danh sách file đã sửa và issue theo session, sẵn cho hook Stop dùng.</li>
+  </ul>
+  <figure><img src="img/T6-transport/02-mcp-demo.png" alt="Demo hai client MCP dùng chung một daemon"><figcaption>Hai client, một pid daemon, issue <code>L0.dangling-edge</code> trả về tới client.</figcaption></figure>
+</div></section>
+
+<section class="band gaps" id="gaps"><div class="in">
+  <h2>Việc tiếp theo trước khi vào MVP</h2>
+  <ul>
+    <li><b>Đồng bộ:</b> daemon quyết định thứ tự thay đổi, thêm checksum và đồng bộ lại toàn bộ khi lệch; đo lại với sơ đồ từ 500 phần tử.</li>
+    <li><b>Lint trong engine:</b> <code>engine.lint()</code> đang trả <code>[]</code>. Cần nối lint L0 vào rồi viết L1 trong page.</li>
+    <li><b>Contract:</b> quyết định <code>ok</code> có phải <code>false</code> khi còn lỗi mức error không (hiện đang là <code>true</code> kèm issue). Đưa <code>bridge.pinned-not-moved</code> vào danh sách luật.</li>
+    <li><b>Kích thước mặc định theo shape:</b> <code>actor</code> và <code>cylinder</code> bị kéo méo theo khung 120x60 (thấy trong ảnh E2E).</li>
+    <li><b>Layout quanh node đã ghim:</b> tránh để node khác đè lên node đã ghim.</li>
+    <li><b>Hook Stop:</b> nối vào <code>session.status</code> của daemon, và dùng lint L0 khi daemon không chạy. Session id phải khớp giữa proxy MCP và hook.</li>
+    <li><b>Hạ tầng repo:</b> <code>tsconfig.base.json</code> chưa có <code>include</code> nên <code>pnpm typecheck</code> không kiểm tra gì. Thêm phụ thuộc <code>@diagent/bridge</code> vào daemon. Lockfile chỉ dựa vào pid, nên nếu pid bị dùng lại sau crash thì không khôi phục được.</li>
+    <li><b>Pháp lý:</b> thay logo và tên drawio trong UI.</li>
+  </ul>
+</div></section>
+
+</body>
+</html>

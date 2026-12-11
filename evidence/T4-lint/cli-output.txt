@@ -1,0 +1,29 @@
+test/fixtures/lint/bare-model.drawio: ok
+test/fixtures/lint/compressed-broken.drawio: error L0.unknown-parent (page "Page-1", ids a): Cell "a" has parent "ghost" which does not exist.
+    fix: Point parent at an existing cell id or add the missing container.
+test/fixtures/lint/compressed.drawio: ok
+test/fixtures/lint/dangling-edge.drawio: error L0.dangling-edge (page "Page-1", ids e1,ghost): Edge "e1" references non-existent cell(s): ghost.
+    fix: Fix source/target to existing ids or remove the edge.
+test/fixtures/lint/duplicate-id.drawio: error L0.duplicate-id (page "Page-1", ids a): Id "a" is used by 2 cells.
+    fix: Give every cell a unique id within the page.
+test/fixtures/lint/edge-to-edge.drawio: warning L0.edge-to-edge (page "Page-1", ids e2,e1): Edge "e2" connects to another edge "e1".
+    fix: Connect to a vertex, or attach to a waypoint cell instead.
+test/fixtures/lint/edge-unconnected.drawio: warning L0.edge-unconnected (page "Page-1", ids e1): Edge "e1" has no source, target or terminal points.
+    fix: Connect it to cells or give it source/target points.
+test/fixtures/lint/invalid-xml.drawio: error L0.invalid-xml: Invalid XML: Opening and ending tag mismatch: "mxCell" != "root"
+    fix: Fix the XML syntax so the file parses.
+test/fixtures/lint/missing-parent.drawio: error L0.missing-parent (page "Page-1", ids a): Cell "a" has no parent.
+    fix: Set parent to a layer or container id, usually "1".
+test/fixtures/lint/missing-root-cells.drawio: error L0.missing-root-cells (page "Page-1", ids 0,1): Invalid root cells: cell "1" (default layer) is missing.
+    fix: Start the model with <mxCell id="0"/><mxCell id="1" parent="0"/>.
+test/fixtures/lint/parent-cycle.drawio: error L0.parent-cycle (page "Page-1", ids a,b): Parent chain forms a cycle: a -> b -> a.
+    fix: Break the cycle by re-parenting one of the cells.
+test/fixtures/lint/real-world.drawio: ok
+test/fixtures/lint/unknown-parent.drawio: error L0.unknown-parent (page "Page-1", ids a): Cell "a" has parent "ghost" which does not exist.
+    fix: Point parent at an existing cell id or add the missing container.
+test/fixtures/lint/valid.drawio: ok
+test/fixtures/lint/vertex-no-geometry.drawio: warning L0.vertex-no-geometry (page "Page-1", ids a): Vertex "a" has no mxGeometry.
+    fix: Add <mxGeometry as="geometry" .../> with x, y, width and height.
+
+8 error(s), 3 warning(s) in 15 file(s)
+exit=1

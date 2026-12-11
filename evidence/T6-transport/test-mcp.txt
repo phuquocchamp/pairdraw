@@ -1,0 +1,14 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/packages/mcp
+
+ ✓ test/mcp.test.ts > diagent mcp > two clients started at once share ONE daemon 1259ms
+ ✓ test/mcp.test.ts > diagent mcp > dangling edge returns the L0 error issue 3234ms
+ ✓ test/mcp.test.ts > diagent mcp > rejects invalid input via zod 389ms
+ ✓ test/mcp.test.ts > diagent mcp > screenshot returns image content 497ms
+ ✓ test/mcp.test.ts > diagent mcp > recovers from a killed daemon (kill -9, stale lock) by respawning 1584ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  23:00:05
+   Duration  7.82s (tests 94%, import 6%)
+

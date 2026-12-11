@@ -1,0 +1,6 @@
+launch 454 ms, cold start to editor ready 1100 ms, port 4801
+pinned before {"root":"400,260","a":"0,0","b":"700,20","c":"20,500","d":"300,600"} 
+pinned after  {"root":"400,260","a":"475,375.2","b":"700,20","c":"175,375.2","d":"325,375.2"}
+patch (3 ops) round trip: median 1.7 ms, p95 2.9 ms, max 4.6 ms
+patch (1 op) + save: median 8.2 ms, p95 11.2 ms, max 15.3 ms
+blocked external requests: []

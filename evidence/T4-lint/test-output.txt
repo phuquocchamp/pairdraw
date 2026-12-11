@@ -1,0 +1,36 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/packages/lint
+
+stdout | test/lint.test.ts > perf > 2000-cell diagram lints in < 200 ms
+perf 2001 cells: runs ms = 16.4, 12.5, 16.9, 10.8, 11.7
+
+ ✓ test/lint.test.ts > L0 rules, one fixture each > valid.drawio -> no issues 4ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > bare-model.drawio -> no issues 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > compressed.drawio -> no issues 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > real-world.drawio -> no issues 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > invalid-xml.drawio -> L0.invalid-xml 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > missing-root-cells.drawio -> L0.missing-root-cells 0ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > duplicate-id.drawio -> L0.duplicate-id 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > missing-parent.drawio -> L0.missing-parent 0ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > unknown-parent.drawio -> L0.unknown-parent 10ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > dangling-edge.drawio -> L0.dangling-edge 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > edge-unconnected.drawio -> L0.edge-unconnected 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > vertex-no-geometry.drawio -> L0.vertex-no-geometry 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > parent-cycle.drawio -> L0.parent-cycle 1ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > edge-to-edge.drawio -> L0.edge-to-edge 4ms
+ ✓ test/lint.test.ts > L0 rules, one fixture each > compressed-broken.drawio -> L0.unknown-parent 1ms
+ ✓ test/lint.test.ts > details > severities and ids 4ms
+ ✓ test/lint.test.ts > details > duplicate ids are per page, and pages are reported by name 0ms
+ ✓ test/lint.test.ts > details > cell 1 with wrong parent is a root-cell error 0ms
+ ✓ test/lint.test.ts > details > non-drawio root element is invalid 0ms
+ ✓ test/lint.test.ts > perf > 2000-cell diagram lints in < 200 ms 87ms
+stdout | test/lint.test.ts > perf > first (cold) run is also under 200 ms
+perf 2002 cells: 8.7 ms
+
+ ✓ test/lint.test.ts > perf > first (cold) run is also under 200 ms 9ms
+
+ Test Files  1 passed (1)
+      Tests  21 passed (21)
+   Start at  22:56:53
+   Duration  349ms (tests 76%, import 15%, transform 6%, worker 3%)
+

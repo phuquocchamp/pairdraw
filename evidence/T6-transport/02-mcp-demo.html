@@ -1,0 +1,36 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#0d1117;color:#e6edf3;font:13px/1.45 ui-monospace,Menlo,monospace"><div style="padding:20px 28px;width:1000px"><h2 style="font:600 18px system-ui;color:#58a6ff;margin:0 0 12px">T6 demo: two MCP clients, one daemon, dangling-edge issue</h2><pre style="margin:0;white-space:pre-wrap">$ start two MCP clients at once (node packages/mcp/src/cli.ts, DIAGENT_HOME=&lt;tmp>)
+tools: get_diagram, patch_diagram, check_diagram, screenshot
+daemon processes for this home: 1 (pid 56356)
+lockfile pid: 56356
+
+[client A] patch_diagram /demo.drawio: addNode a, addNode b, addEdge e1 a->b
+{
+  "ok": true,
+  "applied": 3,
+  "issues": []
+}
+
+[client B] get_diagram /demo.drawio (sees client A's write via the same daemon)
+nodes=a,b edges=e1
+
+[client B] patch_diagram: addEdge e2 a -> missing-node (dangling)
+isError=false
+{
+  "ok": true,
+  "applied": 1,
+  "issues": [
+    {
+      "rule": "L0.dangling-edge",
+      "severity": "error",
+      "ids": [
+        "e2",
+        "missing-node"
+      ],
+      "message": "edge e2 references missing id missing-node",
+      "hint": "add node missing-node or remove edge e2"
+    }
+  ]
+}
+
+daemon processes after all calls: 1
+</pre></div>

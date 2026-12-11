@@ -1,0 +1,23 @@
+TOOL CALL: mcp__plugin_diagent_diagent__patch_diagram {"file":"a.drawio","ops":[{"op":"noop"}]}
+
+TOOL RESULT (transcript): [{"type":"text","text":"{\"ok\":true,\"applied\":1,\"issues\":[{\"rule\":\"L0.dangling-edge\",\"severity\":\"error\",\"ids\":[\"e1\"],\"message\":\"Edge e1 has no target\",\"hint\":\"Set target on e1 or remove it\"}]}"}]
+
+MODEL REPORT (verbatim):
+Here is everything that appeared after the call, copied exactly.
+
+**Tool result:**
+```
+{"ok":true,"applied":1,"issues":[{"rule":"L0.dangling-edge","severity":"error","ids":["e1"],"message":"Edge e1 has no target","hint":"Set target on e1 or remove it"}]}
+```
+
+**Next message, separate from the tool result:**
+```
+PostToolUse:mcp__plugin_diagent_diagent__patch_diagram hook blocking error from command: "node "${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use.mjs"": Diagram lint found 1 error(s). Fix them with patch_diagram before continuing:
+- [L0.dangling-edge] Edge e1 has no target (ids: e1) Hint: Set target on e1 or remove it
+
+Concise output style is active. Be concise: lead with the result, skip preamble and narration, keep only what the user needs.
+```
+
+The hook text came as its own message after the tool result, not inside it. It had no wrapper tags or `<system-reminder>` block around it. The only label was the `PostToolUse:... hook blocking error from command: ...` prefix shown above. The "Concise output style is active..." line came right after it in that same message.
+
+The hook asked me to fix the dangling edge `e1`. I didn't, because you asked for exactly one call.

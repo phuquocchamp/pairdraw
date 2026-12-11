@@ -1,0 +1,18 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/daemon
+
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  23:03:42
+   Duration  3.38s (tests 91%, import 8%, transform 1%)
+
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/packages/bridge
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  23:03:46
+   Duration  6.20s (tests 95%, import 5%)
+

@@ -1,0 +1,88 @@
+{
+  "a": {
+    "ok": true
+  },
+  "b": {
+    "ok": true,
+    "finalA": {
+      "id": "a",
+      "value": "Browser",
+      "vertex": true,
+      "edge": false,
+      "source": null,
+      "target": null,
+      "x": 160,
+      "y": 137
+    }
+  },
+  "c": {
+    "ok": true
+  },
+  "d": {
+    "d1_sameProperty": {
+      "engine": "FROM-TAB",
+      "tab": "FROM-ENGINE",
+      "converged": false
+    },
+    "d2_differentProperties": {
+      "engine": {
+        "id": "b",
+        "value": "LABEL-E",
+        "vertex": true,
+        "edge": false,
+        "source": null,
+        "target": null,
+        "x": 333,
+        "y": 40
+      },
+      "tab": {
+        "id": "b",
+        "value": "LABEL-E",
+        "vertex": true,
+        "edge": false,
+        "source": null,
+        "target": null,
+        "x": 333,
+        "y": 40
+      },
+      "converged": true
+    }
+  },
+  "e": {
+    "undoStackBefore": {
+      "size": 1,
+      "next": 1
+    },
+    "afterPatch": {
+      "size": 2,
+      "next": 2
+    },
+    "afterUndo": {
+      "size": 2,
+      "next": 1
+    },
+    "tabIdsAfterUndo": [
+      "mine"
+    ],
+    "engineIdsAfterUndo": [
+      "mine"
+    ],
+    "engineIdsAfterRedo": [
+      "a",
+      "b",
+      "c",
+      "e1",
+      "mine"
+    ]
+  },
+  "f": {
+    "smallEdit_roundTripMs": {
+      "n": 40,
+      "median": 2.9,
+      "p95": 8,
+      "max": 12.3
+    },
+    "enginePatch100Cells_toTabVisibleMs": 32,
+    "note": "round trip = local edit in tab until ack from engine (diffPages + clonePages + ws + patch on engine + ack)"
+  }
+}

@@ -1,0 +1,32 @@
+npm warn Unknown user config "always-auth". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown user config "email". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/daemon
+
+ ✓ test/transport.test.ts > files and modes > socket and token are 0600 19ms
+ ✓ test/transport.test.ts > files and modes > a second daemon on the same home does not start 31ms
+ ✓ test/transport.test.ts > stale lock recovery > restarts after kill -9 of the daemon process 576ms
+ ✓ test/transport.test.ts > reused pid > takes over a lock naming a live unrelated process with another start time 42ms
+ ✓ test/engine.test.ts > Engine > round trip: apply, save, reopen gives the same spec; file is uncompressed XML 1428ms
+ ✓ test/engine.test.ts > Engine > opens a hand written .drawio file 455ms
+ ✓ test/transport.test.ts > simultaneous start on a stale lock > exactly one of six daemons survives 1594ms
+ ✓ test/transport.test.ts > per-file serial queue > same file applies in order, different files overlap 116ms
+ ✓ test/transport.test.ts > session.status > reports touched files and issues per session 20ms
+ ✓ test/transport.test.ts > session.status > rejects invalid patches 27ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > no token -> 401 28ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > foreign Origin -> 403, even with a valid token 18ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > valid token and own Origin -> 200, rpc works 20ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > WebSocket: rejected without token or with foreign Origin, works otherwise 21ms
+ ✓ test/transport.test.ts > idle shutdown > closes and removes socket and lock after idleMs 165ms
+ ✓ test/engine.test.ts > Engine > screenshot returns a PNG and nothing left the machine 580ms
+ ✓ test/engine.test.ts > Engine > rejects an invalid patch without throwing 0ms
+ ✓ test/engine.test.ts > Engine > lint: a clean diagram has no L0 errors and lint(file) equals the issues of the last patch 495ms
+ ✓ test/engine.test.ts > Engine > lint: an L0 issue in a loaded file is reported in issues without failing ok 609ms
+ ✓ test/engine.test.ts > Engine > lint: L1 issues appear when lintScene exists (overlapping nodes) 580ms
+ ↓ test/engine.test.ts > Engine > lint: without lintScene there are no L1 issues
+
+ Test Files  2 passed (2)
+      Tests  20 passed | 1 skipped (21)
+   Start at  23:40:14
+   Duration  5.34s (tests 96%, import 4%)
+

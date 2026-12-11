@@ -1,0 +1,61 @@
+npm warn Unknown user config "always-auth". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown user config "email". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/web
+
+ ✓ test/keys.test.ts > Excalidraw preset (default) > uses the excalidraw preset by default 712ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > r: rectangle 771ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 2: rectangle 725ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > d: rhombus 728ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 3: rhombus 712ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > o: ellipse 714ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 4: ellipse 717ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > a: arrow (edge with arrowhead) 759ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 5: arrow (edge with arrowhead) 711ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > l: line (edge without arrowhead) 715ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 6: line (edge without arrowhead) 714ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > t: text, label editing starts 724ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 8: text, label editing starts 712ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > p: freehand drawing mode 714ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 7: freehand drawing mode 753ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > e: eraser tool deletes the clicked cell 734ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 0: eraser tool deletes the clicked cell 721ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > v: select tool leaves hand mode 707ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > 1: select tool leaves hand mode 708ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > h: hand tool turns pan mode on 706ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > letter tool keys work while a cell is selected (drawio would type a label) 714ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > q: tool lock repeats the tool on canvas clicks, off by default 734ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Tab and Shift+Tab cycle rectangle, rhombus, ellipse 724ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Tab keeps its normal focus behavior with an empty selection 708ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Shift+1 fits all, Shift+2 fits the selection 1327ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > Alt+z: zen mode hides the side panels and toggles back 2549ms
+ ✓ test/keys.test.ts > Excalidraw preset (default) > agent keys log and dispatch a CustomEvent, replacing drawio Ctrl+K and Ctrl+Shift+L 721ms
+ ✓ test/keys.test.ts > keyboard-only diagram > builds a small flow with the keyboard 5241ms
+ ✓ test/keys.test.ts > keyboard-only diagram > shows the Help > Keyboard Shortcuts sheet without leaving 127.0.0.1 3118ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > has only the agent shortcuts configured 709ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing 786ms
+ ✓ test/keys.test.ts > draw.io classic preset (?keys=classic) > agent keys still dispatch events 718ms
+ ✓ test/editor.test.ts > editor shell > loads with no storage dialog and no cloud mode 2582ms
+stdout | test/editor.test.ts > editor shell > File menu and its submenus have no cloud entries
+File menu entries: {"File":["New...","Open from","Save⌘+S","Save as...⌘+⇧+S","Rename...","Import from","Export as","New Library","Open Library from","Properties...","Page Setup...","Print...⌘+P","Close"],"Open from":["Device..."],"Import from":["Device..."],"Export as":["PNG...","JPEG...","WebP...","Animation...","SVG...","PDF...","HTML...","XML...","URL...","JSON..."]}
+
+ ✓ test/editor.test.ts > editor shell > File menu and its submenus have no cloud entries 6767ms
+ ✓ test/editor.test.ts > editor shell > registers no service worker 4425ms
+ ✓ test/editor.test.ts > editor shell > has an empty plugin list and loads no plugin file by default 2061ms
+ ✓ test/editor.test.ts > editor shell > allows only anonymize as an opt-in plugin 4109ms
+stdout | test/editor.test.ts > editor shell > makes only 127.0.0.1 requests and the CSP blocks others
+requests: 17, hosts: ["127.0.0.1:4814"]
+
+ ✓ test/editor.test.ts > editor shell > makes only 127.0.0.1 requests and the CSP blocks others 3195ms
+ ✓ test/brand.test.ts > branding > title, logo, splash and links carry the Diagent brand 2117ms
+ ✓ test/brand.test.ts > branding > menus and dialogs show no drawio branding 5768ms
+ ✓ test/brand.test.ts > branding > favicon, icons and manifest served are the brand kit files 2061ms
+ ✓ test/brand.test.ts > branding > dark mode uses the white mark 610ms
+ ✓ test/brand.test.ts > branding > makes no request outside 127.0.0.1 3280ms
+ ✓ test/brand.test.ts > about page > Help > About Diagent opens the local attribution page with the license 2630ms
+
+ Test Files  3 passed (3)
+      Tests  44 passed (44)
+   Start at  23:40:29
+   Duration  79.27s (tests 99%, import 1%)
+
