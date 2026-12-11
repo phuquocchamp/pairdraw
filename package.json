@@ -1,0 +1,27 @@
+{
+  "name": "diagent",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@diagent/spec": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "@xmldom/xmldom": "^0.9.12",
+    "jsdom": "^31.1.0",
+    "playwright-core": "^1.65.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  }
+}
