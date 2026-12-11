@@ -14,6 +14,7 @@
     file: file,
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
+    activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
     agent: { online: false, applying: false },
     stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, errors: [] },
     on: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
@@ -127,6 +128,8 @@
       S.stats.lastFullHash = S.hash() === msg.hash;
       S.notes = msg.notes || [];
       S.agent = msg.agent || S.agent;
+      S.activity = msg.activity || [];
+      S.emit('activity', S.activity);
       S.emit('notes', S.notes);
       S.emit('agent', S.agent);
       clearTimeout(diskTimer);
@@ -140,6 +143,16 @@
       }
     }
 
+    // An entry arrives when it starts and again when it finishes (same id): replace it.
+    function onActivity(entry) {
+      if (!entry || typeof entry.id !== 'string') return;
+      var i = S.activity.findIndex(function (x) { return x.id === entry.id; });
+      if (i >= 0) S.activity[i] = entry;
+      else S.activity.push(entry);
+      if (S.activity.length > 200) S.activity.splice(0, S.activity.length - 200);
+      S.emit('activity', S.activity);
+    }
+
     function onMessage(e) {
       var msg;
       try { msg = JSON.parse(e.data); } catch (err) { return; }
@@ -147,6 +160,7 @@
       if (msg.t === 'full') onFull(msg);
       else if (msg.t === 'diff') onDiff(msg);
       else if (msg.t === 'notes') { S.notes = msg.notes; S.emit('notes', S.notes); }
+      else if (msg.t === 'activity') onActivity(msg.entry);
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {
         if (msg.state === 'saved' && (pending > 0 || diskHold)) return; // waiting for the engine's answer, or showing a reload

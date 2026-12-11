@@ -11,7 +11,7 @@
 (function () {
   var preset = urlParams['keys'] === 'classic' ? 'classic' : 'excalidraw';
 
-  // Agent keys (plan section 8). Ctrl+K and Ctrl+Shift+L replace drawio's tags and layers.
+  // Agent keys (plan section 8). Ctrl+K and Ctrl+Shift+L replace drawio's tags and layers. Ctrl+Shift+X toggles the Activity sidebar.
   var agentKeys = [
     { keyCode: 'K', control: true, action: 'diagentAsk' },
     { keyCode: 13, alt: true, action: 'diagentAccept' },
@@ -19,6 +19,7 @@
     { keyCode: 221, action: 'diagentNextChange' }, // ]
     { keyCode: 219, action: 'diagentPrevChange' }, // [
     { keyCode: 'L', control: true, shift: true, action: 'diagentNotes' },
+    { keyCode: 'X', control: true, shift: true, action: 'diagentActivity' }, // free in drawio and in the presets
   ];
 
   // Tool keys: letter and number for each tool, as in Excalidraw.
@@ -213,7 +214,7 @@
 
     // Agent stubs: log and dispatch a CustomEvent for the host to handle
     [['Ask', 'ask'], ['Accept', 'accept'], ['Reject', 'reject'],
-      ['NextChange', 'nextChange'], ['PrevChange', 'prevChange'], ['Notes', 'notes']
+      ['NextChange', 'nextChange'], ['PrevChange', 'prevChange'], ['Notes', 'notes'], ['Activity', 'activity']
     ].forEach(function (a) {
       actions.addAction('diagent' + a[0], function () {
         emit(a[1], { selection: graph.getSelectionCells().map(function (c) { return c.id; }) });

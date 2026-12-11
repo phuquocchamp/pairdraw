@@ -1,0 +1,187 @@
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Browser, Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createMcpServer, DaemonClient } from "../../../packages/mcp/src/index.ts";
+import { launch, openTab, startLive, tmpDir, until } from "./live-helpers.ts";
+
+const EVIDENCE = fileURLToPath(new URL("../../../evidence/H3-activity/", import.meta.url));
+mkdirSync(EVIDENCE, { recursive: true });
+const dir = realpathSync(tmpDir("act"));
+let browser: Browser;
+let live: Awaited<ReturnType<typeof startLive>>;
+beforeAll(async () => {
+  browser = await launch();
+  live = await startLive(4828);
+});
+afterAll(async () => {
+  await browser?.close();
+  await live?.stop();
+});
+
+const XML = (cells: string) =>
+  `<mxfile><diagram id="p1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram></mxfile>`;
+const node = (id: string, label: string, x: number, y: number) =>
+  `<mxCell id="${id}" value="${label}" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="${x}" y="${y}" width="120" height="60" as="geometry"/></mxCell>`;
+const DOC = XML(node("a", "Alpha", 60, 60) + node("b", "Beta", 260, 60) + node("c", "Gamma", 460, 60));
+
+async function mcpFor(home: string, name: string) {
+  const server = createMcpServer(new DaemonClient({ home }), "act-session");
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  const c = new Client({ name, version: "0" });
+  await c.connect(a);
+  return c;
+}
+
+const rows = (page: Page) => page.locator(".dg-act-row");
+const rowTexts = (page: Page) => rows(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.replace(/\n/g, " | ")));
+const open = (page: Page) => page.locator(".dg-act").isVisible();
+const canvasWidth = (page: Page) => page.locator(".geDiagramContainer").evaluate((e) => e.getBoundingClientRect().width);
+
+describe("activity sidebar", () => {
+  it("toggles with the header button and Cmd/Ctrl+Shift+X, and gives the canvas back when closed", async () => {
+    const file = join(dir, "toggle.drawio");
+    writeFileSync(file, DOC);
+    const { page, context } = await openTab(browser, live.daemon, file);
+    const full = await canvasWidth(page);
+    expect(await open(page)).toBe(false);
+    const btn = page.locator(".dg-right .dg-act-btn");
+    expect(await btn.innerText()).toBe("Activity");
+
+    await btn.click();
+    expect(await open(page)).toBe(true);
+    expect(await btn.getAttribute("aria-expanded")).toBe("true");
+    const narrowed = await until(() => canvasWidth(page), (w) => w < full - 300);
+    expect(narrowed).toBeLessThan(full - 300);
+    expect(await page.locator(".dg-act").evaluate((e) => e.getBoundingClientRect().right)).toBe(1440); // docked on the right edge
+
+    await btn.click();
+    expect(await open(page)).toBe(false);
+    expect(await until(() => canvasWidth(page), (w) => w === full)).toBe(full);
+
+    await page.keyboard.press("ControlOrMeta+Shift+X");
+    expect(await open(page)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+Shift+X");
+    expect(await open(page)).toBe(false);
+    expect(await canvasWidth(page)).toBe(full);
+
+    // resizing the window with the panel open keeps the grid intact
+    await btn.click();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    const w = await until(() => canvasWidth(page), (x) => x > 200 && x < 1100 - 300);
+    expect(w).toBeGreaterThan(200);
+    expect(await page.locator(".dg-act").evaluate((e) => e.getBoundingClientRect().right)).toBe(1100);
+    await context.close();
+  });
+
+  it("shows MCP calls live with client name, summary, errors in red, reads muted and hideable, and rows select cells", async () => {
+    const file = join(dir, "feed.drawio");
+    writeFileSync(file, DOC);
+    const mcp = await mcpFor(live.home, "claude-test");
+    const { page, context } = await openTab(browser, live.daemon, file);
+    await page.locator(".dg-right .dg-act-btn").click();
+    expect(await page.locator(".dg-act-empty").innerText()).toBe("No activity yet");
+
+    const t0 = Date.now();
+    await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "addNode", id: "n1", label: "One" }, { op: "addNode", id: "n2", label: "Two" }, { op: "update", id: "a", label: "A2" }, { op: "layout", algorithm: "verticalflow" }] } });
+    const first = await until(() => rowTexts(page), (t) => t.length >= 1, 1000);
+    expect(Date.now() - t0).toBeLessThan(1000 + 1500); // call itself included
+    expect(first[0]).toMatch(/^\d\d:\d\d:\d\d \| claude-test \| patch_diagram \| \d+(\.\d)? m?s/);
+    expect(first[0]).toContain("addNode 2, update 1, layout verticalflow");
+    const row = rows(page).first();
+    expect(await row.getAttribute("data-source")).toBe("mcp");
+
+    // error patch: red text with the message
+    await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "update", id: "does-not-exist", label: "x" }] } });
+    await until(() => rows(page).count(), (n) => n >= 2, 1000);
+    const err = rows(page).first();
+    expect(await err.getAttribute("data-ok")).toBe("false");
+    const msg = await err.locator(".dg-act-error").innerText();
+    expect(msg.length).toBeGreaterThan(0);
+    expect(await err.locator(".dg-act-error").evaluate((e) => getComputedStyle(e).color)).toBe("rgb(209, 52, 56)");
+
+    // reads are muted and can be hidden
+    await mcp.callTool({ name: "get_diagram", arguments: { file } });
+    await until(() => rows(page).count(), (n) => n >= 3, 1000);
+    const read = rows(page).first();
+    expect(await read.getAttribute("data-read")).toBe("true");
+    const normal = rows(page).nth(1);
+    const colorOf = (l: ReturnType<typeof rows>) => l.evaluate((e) => getComputedStyle(e).color);
+    expect(await colorOf(read)).not.toBe(await colorOf(normal));
+    expect(await read.locator(".dg-act-tool").innerText()).toBe("get_diagram");
+    expect(await read.locator(".dg-act-summary").innerText()).toMatch(/^\d+ nodes, \d+ edges$/);
+    await page.locator(".dg-act-head .dg-act-btn").click(); // Hide reads
+    expect(await rows(page).count()).toBe(2);
+    expect((await rowTexts(page)).join("\n")).not.toContain("get_diagram");
+    await page.locator(".dg-act-head .dg-act-btn").click();
+    expect(await rows(page).count()).toBe(3);
+
+    // a tab edit is recorded with source "tab"
+    await page.evaluate(() => {
+      const g = (window as any).diagentSync.ui.editor.graph;
+      g.model.setValue(g.model.getCell("c"), "Renamed");
+    });
+    await until(() => rows(page).first().getAttribute("data-source"), (s) => s === "tab", 2000);
+    const edit = rows(page).first();
+    expect(await edit.getAttribute("data-source")).toBe("tab");
+    expect(await edit.locator(".dg-act-client").innerText()).toBe("tab");
+    expect(await edit.locator(".dg-act-summary").innerText()).toBe("update 1");
+
+    // clicking a row with ids selects those cells
+    await edit.click();
+    expect(await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id))).toEqual(["c"]);
+    await rows(page).nth(3).click(); // the first patch: n1, n2, a, layout has none
+    const sel: string[] = await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
+    expect(sel).toEqual(["a", "n1", "n2"]);
+
+    // a second tab gets the backlog with its first sync
+    const t2 = await openTab(browser, live.daemon, file);
+    await t2.page.locator(".dg-right .dg-act-btn").click();
+    expect(await rows(t2.page).count()).toBe(4);
+    await t2.context.close();
+
+    await page.screenshot({ path: join(EVIDENCE, "activity-sidebar.png") });
+    await mcp.close();
+    await context.close();
+
+    const dark = await openTab(browser, live.daemon, file, "dark");
+    await dark.page.locator(".dg-right .dg-act-btn").click();
+    await dark.page.waitForTimeout(500);
+    await dark.page.screenshot({ path: join(EVIDENCE, "activity-sidebar-dark.png") });
+    await dark.context.close();
+  });
+
+  it("renders a hostile summary as text and shows a pending call with the live dot", async () => {
+    const file = join(dir, "hostile.drawio");
+    writeFileSync(file, DOC);
+    const mcp = await mcpFor(live.home, '<b onmouseover="window.__pwned=1">evil</b>');
+    const { page, context } = await openTab(browser, live.daemon, file);
+    await page.locator(".dg-right .dg-act-btn").click();
+    const hostile = '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=1</script>';
+    await mcp.callTool({ name: "add_note", arguments: { file, text: hostile, ids: ["a"] } });
+    await until(() => rows(page).count(), (n) => n >= 1, 1000);
+    expect(await rows(page).first().locator(".dg-act-summary").innerText()).toBe(hostile);
+    expect(await rows(page).first().locator(".dg-act-client").innerText()).toBe('<b onmouseover="window.__pwned=1">evil</b>');
+    expect(await page.locator(".dg-act img, .dg-act script, .dg-act b").count()).toBe(0);
+    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+
+    // pending row and live dot, driven by a start entry that has no end yet
+    await page.evaluate(() => {
+      const S = (window as any).diagentSync;
+      S.activity.push({ id: "p", at: Date.now(), source: "mcp", client: "c", tool: "patch_diagram", pending: true, ms: null, ok: null, summary: "addNode 1", ids: [] });
+      S.emit("activity", S.activity);
+    });
+    expect(await page.locator(".dg-act .dg-act-live").getAttribute("data-live")).toBe("true");
+    expect(await page.locator(".dg-act-btn[data-live]").first().getAttribute("data-live")).toBe("true");
+    expect(await rows(page).first().locator(".dg-act-ms").innerText()).toBe("running");
+    expect(await page.locator(".dg-act .dg-act-live").evaluate((e) => getComputedStyle(e).animationName)).toBe("dg-pulse");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await page.locator(".dg-act .dg-act-live").evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
+    await mcp.close();
+    await context.close();
+  });
+});

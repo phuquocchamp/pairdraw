@@ -310,7 +310,7 @@ describe('draw.io classic preset (?keys=classic)', () => {
 
   it('has only the agent shortcuts configured', async () => {
     const actions = await page.evaluate(() => (window as any).Editor.keyboardShortcuts.map((k: any) => k.action));
-    expect(actions.sort()).toEqual(['diagentAccept', 'diagentAsk', 'diagentNextChange', 'diagentNotes', 'diagentPrevChange', 'diagentReject']);
+    expect(actions.sort()).toEqual(['diagentAccept', 'diagentActivity', 'diagentAsk', 'diagentNextChange', 'diagentNotes', 'diagentPrevChange', 'diagentReject']);
   });
 
   it('keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing', async () => {

@@ -115,6 +115,7 @@
     right.appendChild(pill);
     right.appendChild(badge);
     ui.menubarContainer.appendChild(right);
+    H.right = right; // activity.js adds its button here
     ui.menubarContainer.parentNode.appendChild(panel); // not in the menubar: it clips its children
 
     var pulseUntil = 0;

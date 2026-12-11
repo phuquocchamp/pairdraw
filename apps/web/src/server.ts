@@ -125,11 +125,12 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
           await readText(join(here, 'brand.js')),
           await readText(join(here, 'sync.js')),
           await readText(join(here, 'header.js')),
+          await readText(join(here, 'activity.js')),
         ].join('\n');
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(body);
       }
-      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js') {
+      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js') {
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(await readText(join(here, url.pathname.slice(1))));
       }
