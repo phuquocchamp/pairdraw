@@ -26,6 +26,7 @@ export interface EngineApi {
   getSpec(file: string): Promise<DiagramSpec>;
   screenshot(file: string): Promise<Buffer>;
   sync?: EngineSync;
+  close?(): Promise<void>; // releases the browser; the daemon calls it on shutdown
 }
 
 // 1x1 transparent PNG.

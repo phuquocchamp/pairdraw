@@ -12,7 +12,8 @@ import { createHub } from "./sync-hub.ts";
 import { EDITOR_QUERY, handleRequest } from "../../web/src/server.ts";
 
 export interface DaemonOptions {
-  engine: EngineApi;
+  // A factory is called after the single-instance lock is taken, so a losing daemon never starts a browser.
+  engine: EngineApi | (() => Promise<EngineApi>);
   home?: string;
   httpPort?: number; // 0 picks a free port
   idleMs?: number; // shutdown after this long without requests; 0 disables
@@ -134,12 +135,19 @@ function acquireLock(path: string): boolean {
 }
 
 export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
-  const { engine } = opts;
   const dir = runDir(opts.home);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = lockPath(opts.home);
   const sock = socketPath(opts.home);
   if (!acquireLock(lock)) return null;
+
+  let engine: EngineApi;
+  try {
+    engine = typeof opts.engine === "function" ? await opts.engine() : opts.engine;
+  } catch (e) {
+    try { unlinkSync(lock); } catch {}
+    throw e;
+  }
 
   const token = randomBytes(32).toString("hex");
   writeFileSync(tokenPath(opts.home), token, { mode: 0o600 });
@@ -310,8 +318,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   const authorized = (req: IncomingMessage): number => {
     const origin = req.headers.origin;
     if (!ownHost(req.headers.host) || (origin !== undefined && !ownOrigin(origin))) return 403;
-    const url = new URL(req.url ?? "/", "http://x");
-    const given = req.headers.authorization?.replace(/^Bearer /, "") ?? url.searchParams.get("token") ?? "";
+    const given = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
     const g = Buffer.from(given);
     if (g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf)) return 200;
     return origin !== undefined && cookies.has(cookieValue(req)) ? 200 : 401;
@@ -423,6 +430,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   }).catch(async (e) => {
     netServer.close();
     hub.close();
+    await engine.close?.().catch(() => {});
     for (const f of [sock, lock]) try { unlinkSync(f); } catch {}
     throw e;
   });
@@ -440,6 +448,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       new Promise((r) => netServer.close(r)),
       new Promise((r) => httpServer.close(r)),
     ]);
+    await engine.close?.().catch(() => {});
     for (const f of [sock, lock]) try { unlinkSync(f); } catch {}
   }
 

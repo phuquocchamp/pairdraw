@@ -239,9 +239,10 @@ describe("HTTP and WebSocket", () => {
 
   it("WebSocket: rejected without token or with foreign Origin, works otherwise", async () => {
     const { d } = await start();
-    const ws = (q: string, origin?: string) =>
+    const ws = (q: string, origin?: string, auth = false) =>
       new Promise<number | "open">((res) => {
-        const w = new WebSocket(`ws://127.0.0.1:${d.httpPort}/${q}`, origin ? { origin } : {});
+        const headers = auth ? { authorization: `Bearer ${d.token}` } : {};
+        const w = new WebSocket(`ws://127.0.0.1:${d.httpPort}/${q}`, { ...(origin ? { origin } : {}), headers });
         w.on("unexpected-response", (_rq, rs) => res(rs.statusCode ?? 0));
         w.on("open", () => {
           w.once("message", (m) => {
@@ -254,8 +255,22 @@ describe("HTTP and WebSocket", () => {
         w.on("error", () => {});
       });
     expect(await ws("")).toBe(401);
-    expect(await ws(`?token=${d.token}`, "http://evil.example")).toBe(403);
-    expect(await ws(`?token=${d.token}`, `http://127.0.0.1:${d.httpPort}`)).toBe("open");
+    expect(await ws("", "http://evil.example", true)).toBe(403);
+    expect(await ws("", `http://127.0.0.1:${d.httpPort}`, true)).toBe("open");
+  });
+
+  it("the token in the query string is refused (HTTP and WebSocket)", async () => {
+    const { d } = await start();
+    const own = `http://127.0.0.1:${d.httpPort}`;
+    expect((await fetch(url(d, `/health?token=${d.token}`))).status).toBe(401);
+    expect((await fetch(url(d, `/health?token=${d.token}`), { headers: { origin: own } })).status).toBe(401);
+    const status = await new Promise<number | "open">((res) => {
+      const w = new WebSocket(`ws://127.0.0.1:${d.httpPort}/?token=${d.token}`, { origin: own });
+      w.on("unexpected-response", (_rq, rs) => res(rs.statusCode ?? 0));
+      w.on("open", () => { w.close(); res("open"); });
+      w.on("error", () => {});
+    });
+    expect(status).toBe(401);
   });
 });
 
