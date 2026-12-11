@@ -1,0 +1,339 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Browser, Page } from 'playwright-core';
+import { BASE, EVIDENCE, cells, center, launch, load, reset, selection, tool } from './helpers.ts';
+
+let browser: Browser;
+beforeAll(async () => { browser = await launch(); });
+afterAll(async () => { await browser.close(); });
+
+const graphEval = <T,>(page: Page, fn: (g: any, ui: any) => T): Promise<T> =>
+  page.evaluate(`(${fn.toString()})(window.diagentUi.editor.graph, window.diagentUi)`) as Promise<T>;
+
+describe('Excalidraw preset (default)', () => {
+  let page: Page;
+  let close: () => Promise<void>;
+  beforeAll(async () => {
+    const l = await load(browser);
+    page = l.page;
+    close = () => l.context.close();
+  });
+  afterAll(async () => { await close(); });
+  beforeEach(async () => { await reset(page); });
+
+  it('uses the excalidraw preset by default', async () => {
+    const n = await page.evaluate(() => (window as any).Editor.keyboardShortcuts.length);
+    expect(n).toBeGreaterThan(30);
+  });
+
+  for (const key of ['r', '2']) {
+    it(`${key}: rectangle`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.shape).not.toBe('rhombus');
+      expect(c.shape).not.toBe('ellipse');
+      expect(c.edge).toBe(false);
+      expect(await cells(page)).toHaveLength(1);
+      expect(await tool(page)).toBe('select');
+    });
+  }
+
+  for (const key of ['d', '3']) {
+    it(`${key}: rhombus`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.shape).toBe('rhombus');
+    });
+  }
+
+  for (const key of ['o', '4']) {
+    it(`${key}: ellipse`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.shape).toBe('ellipse');
+    });
+  }
+
+  for (const key of ['a', '5']) {
+    it(`${key}: arrow (edge with arrowhead)`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.edge).toBe(true);
+      expect(c.style).not.toContain('endArrow=none');
+    });
+  }
+
+  for (const key of ['l', '6']) {
+    it(`${key}: line (edge without arrowhead)`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.edge).toBe(true);
+      expect(c.style).toContain('endArrow=none');
+    });
+  }
+
+  for (const key of ['t', '8']) {
+    it(`${key}: text, label editing starts`, async () => {
+      await page.keyboard.press(key);
+      const [c] = await selection(page);
+      expect(c.style).toContain('text');
+      expect(await graphEval(page, (g) => g.isEditing())).toBe(true);
+    });
+  }
+
+  for (const key of ['p', '7']) {
+    it(`${key}: freehand drawing mode`, async () => {
+      await page.keyboard.press(key);
+      expect(await graphEval(page, (_g, ui) => ui.freehandWindow.isDrawing())).toBe(true);
+      expect(await tool(page)).toBe('freehand');
+      await page.keyboard.press('v');
+      expect(await graphEval(page, (_g, ui) => ui.freehandWindow.isDrawing())).toBe(false);
+    });
+  }
+
+  for (const key of ['e', '0']) {
+    it(`${key}: eraser tool deletes the clicked cell`, async () => {
+      await page.keyboard.press('r');
+      const [c] = await selection(page);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press(key);
+      expect(await tool(page)).toBe('eraser');
+      const p = await center(page, c.id);
+      await page.mouse.click(p.x, p.y);
+      expect(await cells(page)).toHaveLength(0);
+    });
+  }
+
+  for (const key of ['v', '1']) {
+    it(`${key}: select tool leaves hand mode`, async () => {
+      await page.keyboard.press('h');
+      expect(await graphEval(page, (_g, ui) => ui.isPanMode())).toBe(true);
+      await page.keyboard.press(key);
+      expect(await graphEval(page, (_g, ui) => ui.isPanMode())).toBe(false);
+      expect(await tool(page)).toBe('select');
+    });
+  }
+
+  it('h: hand tool turns pan mode on', async () => {
+    await page.keyboard.press('h');
+    expect(await graphEval(page, (_g, ui) => ui.isPanMode())).toBe(true);
+    expect(await tool(page)).toBe('hand');
+  });
+
+  it('letter tool keys work while a cell is selected (drawio would type a label)', async () => {
+    await page.keyboard.press('r');
+    await page.keyboard.press('d');
+    const all = await cells(page);
+    expect(all).toHaveLength(2);
+    expect(all[1].shape).toBe('rhombus');
+    expect(await graphEval(page, (g) => g.isEditing())).toBe(false);
+  });
+
+  it('q: tool lock repeats the tool on canvas clicks, off by default', async () => {
+    await page.keyboard.press('r');
+    await page.mouse.click(400, 600);
+    expect(await cells(page)).toHaveLength(1); // no lock: click on empty canvas adds nothing
+
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('q');
+    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(true);
+    await page.keyboard.press('o');
+    expect(await tool(page)).toBe('ellipse'); // lock keeps the tool
+    await page.mouse.click(900, 650);
+    await page.mouse.click(500, 700);
+    const all = await cells(page);
+    expect(all).toHaveLength(4);
+    expect(all.slice(1).every((c) => c.shape === 'ellipse')).toBe(true);
+
+    await page.keyboard.press('v');
+    expect(await tool(page)).toBe('select');
+    await page.keyboard.press('q');
+    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
+  });
+
+  it('Tab and Shift+Tab cycle rectangle, rhombus, ellipse', async () => {
+    await page.keyboard.press('r');
+    const seq: (string | null)[] = [];
+    for (const k of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(k);
+      seq.push((await selection(page))[0].shape);
+    }
+    expect(seq).toEqual(['rhombus', 'ellipse', 'rectangle', 'ellipse', 'rhombus']);
+  });
+
+  it('Tab keeps its normal focus behavior with an empty selection', async () => {
+    await page.keyboard.press('Tab');
+    expect(await cells(page)).toHaveLength(0);
+    const inDiagram = await page.evaluate(() => (window as any).diagentUi.editor.graph.container.contains(document.activeElement));
+    expect(inDiagram).toBe(false);
+  });
+
+  it('Shift+1 fits all, Shift+2 fits the selection', async () => {
+    await graphEval(page, (g) => {
+      g.insertVertex(g.getDefaultParent(), 'a', '', 0, 0, 120, 60);
+      g.insertVertex(g.getDefaultParent(), 'b', '', 2500, 1800, 120, 60);
+      g.clearSelection();
+    });
+    await page.mouse.click(700, 400);
+    const inView = () => graphEval(page, (g) => {
+      const r = g.container.getBoundingClientRect();
+      return ['a', 'b'].every((id) => {
+        const s = g.view.getState(g.model.getCell(id));
+        const x = s.x - g.container.scrollLeft, y = s.y - g.container.scrollTop;
+        return x >= 0 && y >= 0 && x + s.width <= r.width && y + s.height <= r.height;
+      });
+    });
+    expect(await inView()).toBe(false);
+    await page.keyboard.press('Shift+1');
+    await page.waitForTimeout(300);
+    expect(await inView()).toBe(true);
+    const fitAllScale = await graphEval(page, (g) => g.view.scale);
+    expect(fitAllScale).toBeLessThan(1);
+
+    await graphEval(page, (g) => g.setSelectionCell(g.model.getCell('a')));
+    await page.keyboard.press('Shift+2');
+    await page.waitForTimeout(300);
+    const sel = await graphEval(page, (g) => {
+      const r = g.container.getBoundingClientRect();
+      const s = g.view.getState(g.model.getCell('a'));
+      return { scale: g.view.scale, w: s.width, ch: r.height, x: s.x - g.container.scrollLeft, y: s.y - g.container.scrollTop };
+    });
+    expect(sel.scale).toBeGreaterThan(fitAllScale);
+    expect(sel.x).toBeGreaterThanOrEqual(0);
+    expect(sel.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it('Alt+z: zen mode hides the side panels and toggles back', async () => {
+    const panels = () => graphEval(page, (_g, ui) => ({ format: ui.isFormatPanelVisible(), shapes: ui.isShapesPanelVisible() }));
+    expect(await panels()).toEqual({ format: true, shapes: true });
+    await page.keyboard.press('Alt+z');
+    await page.waitForTimeout(900);
+    expect(await panels()).toEqual({ format: false, shapes: false });
+    await page.screenshot({ path: `${EVIDENCE}05-zen-mode.png` });
+    await page.keyboard.press('Alt+z');
+    await page.waitForTimeout(900);
+    expect(await panels()).toEqual({ format: true, shapes: true });
+  });
+
+  it('agent keys log and dispatch a CustomEvent, replacing drawio Ctrl+K and Ctrl+Shift+L', async () => {
+    await page.keyboard.press('r');
+    const [c] = await selection(page);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__events = [];
+      for (const n of ['ask', 'accept', 'reject', 'nextChange', 'prevChange', 'lint']) {
+        window.addEventListener(`diagent:${n}`, (e) => w.__events.push([n, (e as CustomEvent).detail.selection]));
+      }
+    });
+    for (const k of ['ControlOrMeta+k', 'Alt+Enter', 'Alt+Backspace', ']', '[', 'ControlOrMeta+Shift+L']) {
+      await page.keyboard.press(k);
+    }
+    const events = await page.evaluate(() => (window as any).__events);
+    expect(events).toEqual([
+      ['ask', [c.id]], ['accept', [c.id]], ['reject', [c.id]],
+      ['nextChange', [c.id]], ['prevChange', [c.id]], ['lint', [c.id]],
+    ]);
+    // drawio's own handlers (tags dialog, layers dialog, delete) did not run
+    expect(await graphEval(page, (_g, ui) => ui.dialog == null)).toBe(true);
+    expect(await cells(page)).toHaveLength(1);
+  });
+});
+
+describe('keyboard-only diagram', () => {
+  it('builds a small flow with the keyboard', async () => {
+    const { context, page } = await load(browser);
+    await reset(page);
+    const type = async (text: string) => {
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(200); // the editor needs a moment to take focus
+      await page.keyboard.press('ControlOrMeta+a'); // clones carry the old label
+      await page.keyboard.type(text);
+      await page.keyboard.press('Escape'); // applies the label, keeps the selection
+    };
+    await page.keyboard.press('r');
+    await type('Start');
+    await page.keyboard.press('Alt+Shift+ArrowRight'); // drawio: clone to the right and connect
+    await type('Check');
+    await page.keyboard.press('Tab'); // rectangle -> rhombus
+    await page.keyboard.press('Alt+Shift+ArrowRight');
+    await type('Done');
+    await page.keyboard.press('Tab'); // the clone is a rhombus: rhombus -> ellipse
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    await type('Log');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('t'); // free text
+    await page.waitForTimeout(200);
+    await page.keyboard.type('built with keys only');
+    await page.keyboard.press('Escape');
+    for (let i = 0; i < 14; i++) await page.keyboard.press('Shift+ArrowDown'); // 10 px per press
+    await page.waitForTimeout(700); // drawio commits a keyboard move after 400 ms
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+1');
+    await page.waitForTimeout(500);
+
+    const all = await cells(page);
+    const vertices = all.filter((c) => !c.edge);
+    expect(vertices.map((c) => c.value.replace(/<[^>]*>/g, '')).sort()).toEqual(
+      ['Check', 'Done', 'Log', 'Start', 'built with keys only'].sort(),
+    );
+    expect(all.filter((c) => c.edge).length).toBeGreaterThanOrEqual(3);
+    const shapeOf = (label: string) => vertices.find((c) => c.value.includes(label))!.shape;
+    expect(shapeOf('Check')).toBe('rhombus');
+    expect(shapeOf('Done')).toBe('ellipse');
+    await page.screenshot({ path: `${EVIDENCE}03-shapes-drawn-with-keys.png` });
+    await context.close();
+  });
+
+  it('shows the Help > Keyboard Shortcuts sheet without leaving 127.0.0.1', async () => {
+    const { context, page, requests } = await load(browser);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.diagentUi.showShortcutsSheet(w.ShortcutsSheet.skins.classic); // what Help > Keyboard Shortcuts calls
+    });
+    await page.waitForTimeout(1000);
+    expect(await page.locator('.geShortcutRow').count()).toBeGreaterThan(10);
+    await page.screenshot({ path: `${EVIDENCE}04-help-or-shortcuts.png` });
+    expect(requests.every((u) => /^(data|blob):/.test(u) || new URL(u).host === new URL(BASE).host)).toBe(true);
+    await context.close();
+  });
+});
+
+describe('draw.io classic preset (?keys=classic)', () => {
+  let page: Page;
+  let close: () => Promise<void>;
+  beforeAll(async () => {
+    const l = await load(browser, '?keys=classic');
+    page = l.page;
+    close = () => l.context.close();
+  });
+  afterAll(async () => { await close(); });
+  beforeEach(async () => { await reset(page); });
+
+  it('has only the agent shortcuts configured', async () => {
+    const actions = await page.evaluate(() => (window as any).Editor.keyboardShortcuts.map((k: any) => k.action));
+    expect(actions.sort()).toEqual(['diagentAccept', 'diagentAsk', 'diagentLint', 'diagentNextChange', 'diagentPrevChange', 'diagentReject']);
+  });
+
+  it('keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing', async () => {
+    await page.keyboard.press('d');
+    expect((await selection(page))[0].shape).not.toBe('rhombus');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('r');
+    expect((await selection(page))[0].shape).toBe('rhombus');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('c');
+    expect((await selection(page))[0].edge).toBe(true);
+    await page.keyboard.press('Escape');
+    const before = (await cells(page)).length;
+    await page.keyboard.press('3');
+    expect((await cells(page)).length).toBe(before);
+  });
+
+  it('agent keys still dispatch events', async () => {
+    await page.evaluate(() => {
+      (window as any).__n = 0;
+      window.addEventListener('diagent:ask', () => (window as any).__n++);
+    });
+    await page.keyboard.press('ControlOrMeta+k');
+    expect(await page.evaluate(() => (window as any).__n)).toBe(1);
+  });
+});

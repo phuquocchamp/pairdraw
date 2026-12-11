@@ -1,0 +1,176 @@
+import { createServer, type Server } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+export const WEBAPP = resolve(here, '../../../vendor/drawio/src/main/webapp');
+export const PORT = Number(process.env.DIAGENT_WEB_PORT ?? 4803);
+export const HOST = '127.0.0.1';
+
+// Same-origin only. No unsafe-eval: editor load, drawing, menus and keys work without it
+// (Mermaid, PlantUML and MathJax paths were not exercised).
+const CSP = [
+  "default-src 'self'",
+  "connect-src 'self'",
+  "script-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+].join('; ');
+
+// Query defaults applied by redirect so that bootstrap.js sees them (isLocalStorage is read there).
+// offline=1: no cloud clients, no plugins, no service worker, no remote fonts/libs.
+// local=1: device (file) mode only, drops the Browser (localStorage) storage entries too.
+// plugins=0 and pwa=0 repeat the same intent explicitly.
+const DEFAULT_QUERY: Record<string, string> = {
+  offline: '1',
+  local: '1',
+  plugins: '0',
+  pwa: '0',
+  splash: '0',
+  noSaveBtn: '1',
+  noExitBtn: '1',
+  stealth: '1',
+  ui: 'kennedy',
+};
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.xml': 'application/xml',
+  '.txt': 'text/plain',
+  '.map': 'application/json',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+};
+
+const REPO = resolve(here, '../../..');
+
+// Brand kit is read from assets/brand at runtime (served under /brand/). Other files: url path -> file, content type.
+const ASSETS = join(REPO, 'assets/brand');
+const BRAND: Record<string, [string, string]> = {
+  '/favicon.ico': [join(ASSETS, 'favicon.ico'), MIME['.ico']],
+  '/diagent-brand.css': [join(here, 'brand/brand.css'), MIME['.css']],
+  '/images/manifest.json': [join(here, 'brand/manifest.json'), 'application/manifest+json'],
+  '/diagent-manifest.json': [join(here, 'brand/manifest.json'), 'application/manifest+json'],
+  '/about.html': [join(here, 'brand/about.html'), MIME['.html']],
+  '/NOTICE.txt': [join(REPO, 'NOTICE'), MIME['.txt']],
+  '/licenses/drawio-LICENSE': [join(REPO, 'vendor/drawio/LICENSE'), MIME['.txt']],
+};
+
+// Rewrites the static head and splash of drawio's index.html. Title and metas are replaced, not appended.
+function brandIndex(html: string): string {
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/, '<title>Diagent</title>')
+    .replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, '')
+    .replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">')
+    .replace(/<link rel="canonical"[^>]*>/, '')
+        .replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="diagent-manifest.json">')
+    .replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">')
+    .replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">')
+    .replace(/<link rel="shortcut icon"[^>]*>/, '')
+    .replace('</head>', '<link rel="stylesheet" type="text/css" href="diagent-brand.css"></head>')
+    .replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Diagent">')
+    .replace(/<noscript>[\s\S]*?<\/noscript>/, '<noscript><h1>Diagent</h1><p>JavaScript is required.</p></noscript>');
+}
+
+const readText = (p: string) => readFile(p, 'utf8');
+
+export function startServer(port = PORT, host = HOST): Promise<Server> {
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', `http://${host}`);
+      const headers: Record<string, string> = {
+        'Content-Security-Policy': CSP,
+        'Cache-Control': 'no-store',
+      };
+
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        let changed = false;
+        for (const [k, v] of Object.entries(DEFAULT_QUERY)) {
+          if (!url.searchParams.has(k)) {
+            url.searchParams.set(k, v);
+            changed = true;
+          }
+        }
+        if (changed) {
+          res.writeHead(302, { ...headers, Location: `/index.html${url.search}` });
+          return res.end();
+        }
+        res.writeHead(200, { ...headers, 'Content-Type': MIME['.html'] });
+        return res.end(brandIndex(await readText(join(WEBAPP, 'index.html'))));
+      }
+
+      // PreConfig.js is drawio's documented hook for window.DRAWIO_CONFIG; append ours.
+      if (url.pathname === '/js/PreConfig.js') {
+        const body = [
+          await readText(join(WEBAPP, 'js/PreConfig.js')),
+          await readText(join(here, 'diagent-config.js')),
+          await readText(join(here, 'keys.js')),
+          await readText(join(here, 'brand.js')),
+        ].join('\n');
+        res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
+        return res.end(body);
+      }
+      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js') {
+        res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
+        return res.end(await readText(join(here, url.pathname.slice(1))));
+      }
+
+      const brand = BRAND[url.pathname];
+      if (brand) {
+        res.writeHead(200, { ...headers, 'Content-Type': brand[1] });
+        return res.end(await readFile(brand[0]));
+      }
+
+      if (url.pathname.startsWith('/brand/')) {
+        const f = normalize(join(ASSETS, decodeURIComponent(url.pathname.slice(7))));
+        const fst = f.startsWith(ASSETS + sep) ? await stat(f).catch(() => null) : null;
+        if (!fst?.isFile()) {
+          res.writeHead(404, headers);
+          return res.end('not found');
+        }
+        res.writeHead(200, { ...headers, 'Content-Type': MIME[extname(f)] ?? 'application/octet-stream' });
+        return res.end(await readFile(f));
+      }
+
+      const root = WEBAPP + sep;
+      const file = normalize(join(WEBAPP, decodeURIComponent(url.pathname)));
+      if (!file.startsWith(root)) {
+        res.writeHead(403, headers);
+        return res.end();
+      }
+      const st = await stat(file).catch(() => null);
+      if (!st?.isFile()) {
+        res.writeHead(404, headers);
+        return res.end('not found');
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
+      res.end(await readFile(file));
+    } catch {
+      res.writeHead(500);
+      res.end();
+    }
+  });
+  return new Promise((ok, fail) => {
+    server.once('error', fail);
+    server.listen(port, host, () => ok(server));
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await startServer();
+  console.log(`diagent web on http://${HOST}:${PORT}/`);
+}

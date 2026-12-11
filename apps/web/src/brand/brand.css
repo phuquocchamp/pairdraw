@@ -1,0 +1,11 @@
+/* Real mark on a transparent tile (assets/brand/README.md: mark 24 px or more, clear space 1/4 of mark height). */
+.geAppIcon {
+  background-color: transparent !important;
+  background-size: 24px 24px !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+.geDarkMode .geAppIcon {
+  background-image: url(/brand/svg/mark-white.svg) !important;
+}
