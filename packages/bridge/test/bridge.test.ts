@@ -178,6 +178,43 @@ describe("bridge in real drawio", () => {
     expect(short.w).toBeGreaterThanOrEqual(40);
   });
 
+  it("edge points: set on addEdge, replaced and cleared by update, rejected on a vertex", async () => {
+    const file = newFile();
+    const pts = (id: string) => engine.evaluate<{ x: number; y: number }[]>(file, `(__diagentUi.editor.graph.model.getCell(${JSON.stringify(id)}).geometry.points || []).map((p) => ({ x: p.x, y: p.y }))`);
+    const r = await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "a", label: "A", geometry: { x: 0, y: 0, w: 60, h: 40 } },
+      { op: "addNode", id: "b", label: "B", geometry: { x: 300, y: 200, w: 60, h: 40 } },
+      { op: "addEdge", id: "e", source: "a", target: "b", points: [{ x: 150, y: 20 }, { x: 150, y: 220 }] },
+    ] });
+    expect(r.ok).toBe(true);
+    expect(await pts("e")).toEqual([{ x: 150, y: 20 }, { x: 150, y: 220 }]);
+    expect((await engine.applyPatch({ file, ops: [{ op: "update", id: "e", points: [{ x: 200, y: 20 }] }] })).ok).toBe(true);
+    expect(await pts("e")).toEqual([{ x: 200, y: 20 }]);
+    expect((await engine.applyPatch({ file, ops: [{ op: "update", id: "e", points: null }] })).ok).toBe(true);
+    expect(await pts("e")).toEqual([]);
+    const bad = await engine.applyPatch({ file, ops: [{ op: "update", id: "a", points: [{ x: 1, y: 1 }] }] });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toMatch(/points only apply to edges/);
+  });
+
+  it("edge points are page coordinates, also for an edge between cells inside a container", async () => {
+    const file = newFile();
+    const r = await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "box", label: "Box", geometry: { x: 200, y: 100, w: 400, h: 300 }, style: { container: "1" } },
+      { op: "addNode", id: "a", label: "A", parent: "box", geometry: { x: 20, y: 40, w: 60, h: 40 } },
+      { op: "addNode", id: "b", label: "B", parent: "box", geometry: { x: 300, y: 200, w: 60, h: 40 } },
+      { op: "addEdge", id: "e", source: "a", target: "b", style: { edgeStyle: "none" }, points: [{ x: 350, y: 160 }] }, // straight: the polyline is exactly the waypoints
+    ] });
+    expect(r.ok).toBe(true);
+    const abs = () => engine.evaluate<{ parent: string; pts: { x: number; y: number }[] }>(file, `(() => {
+      const g = __diagentUi.editor.graph, e = g.model.getCell("e"), v = g.view, s = v.getState(e);
+      return { parent: e.parent.id, pts: s.absolutePoints.slice(1, -1).map((p) => ({ x: Math.round(p.x / v.scale - v.translate.x), y: Math.round(p.y / v.scale - v.translate.y) })) };
+    })()`);
+    expect(await abs()).toEqual({ parent: "box", pts: [{ x: 350, y: 160 }] });
+    expect((await engine.applyPatch({ file, ops: [{ op: "update", id: "e", points: [{ x: 420, y: 180 }] }] })).ok).toBe(true);
+    expect((await abs()).pts).toEqual([{ x: 420, y: 180 }]);
+  });
+
   it("update does not move a pinned cell and reports a warning", async () => {
     const file = newFile();
     await engine.applyPatch({ file, ops: [{ op: "addNode", id: "p", label: "P", geometry: { x: 5, y: 6 } }, { op: "pin", id: "p", pinned: true }] });

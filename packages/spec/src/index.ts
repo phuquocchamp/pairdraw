@@ -41,6 +41,9 @@ export const LayoutAlgorithm = z.enum([
 ]);
 export type LayoutAlgorithm = z.infer<typeof LayoutAlgorithm>;
 
+// Edge bend points, in page coordinates (edges live on the default layer).
+export const Waypoint = z.object({ x: z.number(), y: z.number() });
+
 export const PatchOp = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("addNode"),
@@ -58,6 +61,7 @@ export const PatchOp = z.discriminatedUnion("op", [
     target: Id,
     label: z.string().optional(),
     style: z.record(StyleKey, StyleValue).optional(),
+    points: z.array(Waypoint).optional(),
   }),
   z.object({
     op: z.literal("update"),
@@ -65,6 +69,7 @@ export const PatchOp = z.discriminatedUnion("op", [
     label: z.string().optional(),
     style: z.record(StyleKey, StyleValue.nullable()).optional(), // null removes a key; diagentPinned is owned by the pin op
     geometry: Geometry.partial().optional(),
+    points: z.array(Waypoint).nullable().optional(), // edges only; null or [] clears the bend points
   }),
   z.object({ op: z.literal("remove"), id: Id }), // also removes connected edges and children
   z.object({ op: z.literal("group"), id: Id, children: z.array(Id).min(1), label: z.string().optional() }),

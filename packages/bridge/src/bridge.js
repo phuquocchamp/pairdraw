@@ -197,6 +197,22 @@
     model().add(layerOf(), cell);
     model().setTerminal(cell, src, true);
     model().setTerminal(cell, tgt, false);
+    if (op.points) setPoints(cell, op.points);
+  }
+
+  // Points come in page coordinates; drawio stores them relative to the edge's parent, which the model moves
+  // to the terminals' nearest common container.
+  function setPoints(cell, points) {
+    var m = model();
+    if (!m.isEdge(cell)) throw new Error('points only apply to edges: ' + cell.id);
+    var ox = 0, oy = 0;
+    for (var p = m.getParent(cell); p != null && m.isVertex(p); p = m.getParent(p)) {
+      var pg = m.getGeometry(p);
+      if (pg != null && !pg.relative) { ox += pg.x; oy += pg.y; }
+    }
+    var g = m.getGeometry(cell).clone();
+    g.points = (points || []).map(function (pt) { return new mxPoint(pt.x - ox, pt.y - oy); });
+    m.setGeometry(cell, g);
   }
 
   function opUpdate(op, ctx) {
@@ -204,6 +220,7 @@
     checkStyle(op.style);
     if (op.label !== undefined) m.setValue(cell, encodeLabel(op.label));
     if (op.style) m.setStyle(cell, mergeStyle(cell.getStyle(), op.style));
+    if (op.points !== undefined) setPoints(cell, op.points);
     if (op.geometry) {
       var moves = op.geometry.x != null || op.geometry.y != null;
       if (moves && isPinned(cell)) {
