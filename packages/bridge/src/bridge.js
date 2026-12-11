@@ -1,0 +1,503 @@
+// Injected into the drawio page after the editor is ready. Plain browser script, no imports.
+// Exposes window.diagent. Contract types live in packages/spec (PatchOp, DiagramSpec, PatchResult).
+(function () {
+  'use strict';
+
+  // Must equal PIN_STYLE_KEY in packages/spec.
+  var PIN_KEY = 'diagentPinned';
+  var DEFAULT_W = 120;
+  var DEFAULT_H = 60;
+  // Default size per shape when addNode gives no w/h. Text is sized to its label instead.
+  var SHAPE_SIZES = {
+    rect: [120, 60], rounded: [120, 60], ellipse: [120, 80], rhombus: [80, 80], note: [80, 100],
+    cylinder: [60, 80], actor: [30, 60], cloud: [120, 80], text: [120, 30]
+  };
+  var DEFAULT_FONT_SIZE = 12;
+
+  var SHAPE_STYLES = {
+    rect: 'rounded=0;whiteSpace=wrap;html=1;',
+    rounded: 'rounded=1;whiteSpace=wrap;html=1;',
+    ellipse: 'ellipse;whiteSpace=wrap;html=1;',
+    rhombus: 'rhombus;whiteSpace=wrap;html=1;',
+    text: 'text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;',
+    note: 'shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;',
+    cylinder: 'shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;',
+    actor: 'shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;',
+    cloud: 'ellipse;shape=cloud;whiteSpace=wrap;html=1;'
+  };
+  var EDGE_STYLE = 'edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;';
+  var GROUP_STYLE = 'group;';
+  var GROUP_LABELED_STYLE = 'swimlane;whiteSpace=wrap;html=1;container=1;collapsible=0;startSize=24;';
+
+  // Spec LayoutAlgorithm -> key of EditorUi.CSV_ELK_LAYOUTS (drawio's own ELK presets). circle is mxCircleLayout.
+  var LAYOUTS = {
+    verticalflow: 'verticalflow', horizontalflow: 'horizontalflow', verticaltree: 'verticaltree',
+    horizontaltree: 'horizontaltree', radialtree: 'elkRadial', organic: 'organic', stress: 'elkStress'
+  };
+  var PIN_GAP = 20; // free space kept between a pinned cell and the cells pushed away from it
+
+  var ui = null;
+  function getUi() {
+    if (ui == null) ui = window.__diagentUi;
+    if (ui == null) throw new Error('drawio editor is not ready');
+    return ui;
+  }
+  function graph() { return getUi().editor.graph; }
+  function model() { return graph().getModel(); }
+
+  // ---- style helpers ----
+  function parseStyle(s) {
+    var map = {}, order = [];
+    String(s || '').split(';').forEach(function (part) {
+      if (!part) return;
+      var i = part.indexOf('=');
+      var k = i < 0 ? part : part.slice(0, i);
+      if (!(k in map)) order.push(k);
+      map[k] = i < 0 ? null : part.slice(i + 1);
+    });
+    return { map: map, order: order };
+  }
+  function styleToString(p) {
+    return p.order.filter(function (k) { return k in p.map; }).map(function (k) {
+      return p.map[k] == null ? k : k + '=' + p.map[k];
+    }).join(';') + ';';
+  }
+  function mergeStyle(base, extra) {
+    var p = parseStyle(base);
+    Object.keys(extra || {}).forEach(function (k) {
+      var v = extra[k];
+      if (v == null) { delete p.map[k]; return; }
+      if (!(k in p.map)) p.order.push(k);
+      p.map[k] = v;
+    });
+    return styleToString(p);
+  }
+  function styleValue(cell, key) {
+    var p = parseStyle(cell.getStyle());
+    return key in p.map ? p.map[key] : undefined;
+  }
+  function isPinned(cell) { return styleValue(cell, PIN_KEY) === '1'; }
+
+  // ---- label helpers: labels are html=1, so plain text is escaped on write and unescaped on read ----
+  function encodeLabel(text) {
+    return String(text == null ? '' : text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  }
+  function decodeLabel(cell) {
+    var v = cell.value;
+    if (v == null) return '';
+    if (typeof v !== 'string') v = v.getAttribute ? (v.getAttribute('label') || '') : String(v);
+    if (styleValue(cell, 'html') !== '1') return v;
+    var d = document.createElement('div');
+    d.innerHTML = v.replace(/<br\s*\/?>/gi, '\n');
+    return d.textContent;
+  }
+
+  function inferShape(cell) {
+    var p = parseStyle(cell.getStyle());
+    var m = p.map;
+    if (p.order[0] === 'group' || p.order[0] === 'swimlane') return 'group';
+    if (m.shape === 'note') return 'note';
+    if (m.shape === 'cylinder3' || m.shape === 'cylinder') return 'cylinder';
+    if (m.shape === 'umlActor') return 'actor';
+    if (m.shape === 'cloud') return 'cloud';
+    if (p.order[0] === 'ellipse') return 'ellipse';
+    if (p.order[0] === 'rhombus') return 'rhombus';
+    if (p.order[0] === 'text') return 'text';
+    if (m.rounded === '1') return 'rounded';
+    return 'rect';
+  }
+
+  // ---- model helpers ----
+  function getCell(id) {
+    var c = model().getCell(id);
+    if (c == null) throw new Error('unknown id: ' + id);
+    return c;
+  }
+  function requireFreeId(id) {
+    if (model().getCell(id) != null) throw new Error('duplicate id: ' + id);
+  }
+  function layerOf() { return graph().getDefaultParent(); }
+
+  function autoPlace(parent) {
+    var m = model(), n = m.getChildCount(parent), x = 40, y = 40, right = null, top = null;
+    for (var i = 0; i < n; i++) {
+      var c = m.getChildAt(parent, i), g = m.isVertex(c) ? m.getGeometry(c) : null;
+      if (g == null) continue;
+      right = right == null ? g.x + g.width : Math.max(right, g.x + g.width);
+      top = top == null ? g.y : Math.min(top, g.y);
+    }
+    if (right != null) { x = right + 40; y = top; }
+    return { x: x, y: y };
+  }
+
+  function applyGeometry(cell, geo) {
+    if (!geo) return;
+    var g = model().getGeometry(cell);
+    g = g == null ? new mxGeometry(0, 0, DEFAULT_W, DEFAULT_H) : g.clone();
+    if (geo.x != null) g.x = geo.x;
+    if (geo.y != null) g.y = geo.y;
+    if (geo.w != null) g.width = geo.w;
+    if (geo.h != null) g.height = geo.h;
+    model().setGeometry(cell, g);
+  }
+
+  function defaultSize(shape, label) {
+    var d = SHAPE_SIZES[shape] || [DEFAULT_W, DEFAULT_H];
+    if (shape !== 'text' || !label) return d;
+    var r = mxUtils.getSizeForString(encodeLabel(label), DEFAULT_FONT_SIZE, mxConstants.DEFAULT_FONTFAMILY);
+    return [Math.max(40, Math.ceil(r.width) + 20), Math.max(20, Math.ceil(r.height) + 10)];
+  }
+
+  // ---- ops ----
+  function opAddNode(op, ctx) {
+    requireFreeId(op.id);
+    var parent = op.parent != null ? getCell(op.parent) : layerOf();
+    var base = SHAPE_STYLES[op.shape || 'rect'];
+    if (base == null) throw new Error('unknown shape: ' + op.shape);
+    var geo = op.geometry || {};
+    var pos = (geo.x == null || geo.y == null) ? autoPlace(parent) : null;
+    var size = defaultSize(op.shape || 'rect', op.label);
+    var cell = new mxCell(encodeLabel(op.label), new mxGeometry(
+      geo.x != null ? geo.x : pos.x, geo.y != null ? geo.y : pos.y,
+      geo.w != null ? geo.w : size[0], geo.h != null ? geo.h : size[1]), mergeStyle(base, op.style));
+    cell.setId(op.id);
+    cell.setVertex(true);
+    cell.setConnectable(true);
+    model().add(parent, cell);
+  }
+
+  function opAddEdge(op) {
+    requireFreeId(op.id);
+    var src = getCell(op.source), tgt = getCell(op.target);
+    var geometry = new mxGeometry();
+    geometry.relative = true;
+    var cell = new mxCell(encodeLabel(op.label), geometry, mergeStyle(EDGE_STYLE, op.style));
+    cell.setId(op.id);
+    cell.setEdge(true);
+    model().add(layerOf(), cell);
+    model().setTerminal(cell, src, true);
+    model().setTerminal(cell, tgt, false);
+  }
+
+  function opUpdate(op, ctx) {
+    var cell = getCell(op.id), m = model();
+    if (op.label !== undefined) m.setValue(cell, encodeLabel(op.label));
+    if (op.style) m.setStyle(cell, mergeStyle(cell.getStyle(), op.style));
+    if (op.geometry) {
+      var moves = op.geometry.x != null || op.geometry.y != null;
+      if (moves && isPinned(cell)) {
+        ctx.issues.push({ rule: 'patch.pinned-not-moved', severity: 'warning', ids: [op.id],
+          message: 'Cell is pinned, position change ignored.', hint: 'Unpin it first with a pin op.' });
+        applyGeometry(cell, { w: op.geometry.w, h: op.geometry.h });
+      } else {
+        applyGeometry(cell, op.geometry);
+      }
+    }
+  }
+
+  function opRemove(op) {
+    graph().removeCells([getCell(op.id)], true);
+  }
+
+  function opGroup(op) {
+    requireFreeId(op.id);
+    var m = model();
+    var children = op.children.map(getCell);
+    var parent = m.getParent(children[0]);
+    var labeled = op.label != null && op.label !== '';
+    var box = graph().getBoundingBoxFromGeometry(children, true);
+    var pad = 20, top = labeled ? 24 : 0;
+    var gx = box.x - pad, gy = box.y - pad - top;
+    var group = new mxCell(encodeLabel(op.label), new mxGeometry(gx, gy, box.width + 2 * pad, box.height + 2 * pad + top),
+      labeled ? GROUP_LABELED_STYLE : GROUP_STYLE);
+    group.setId(op.id);
+    group.setVertex(true);
+    group.setConnectable(false);
+    m.add(parent, group);
+    children.forEach(function (c) {
+      var g = m.getGeometry(c);
+      if (g != null && !c.isEdge()) {
+        g = g.clone();
+        g.x -= gx; g.y -= gy;
+        m.setGeometry(c, g);
+      }
+      m.add(group, c);
+    });
+  }
+
+  function opPin(op) {
+    var cell = getCell(op.id);
+    var extra = {}; extra[PIN_KEY] = op.pinned ? '1' : null;
+    model().setStyle(cell, mergeStyle(cell.getStyle(), extra));
+  }
+
+  function rectsOverlap(a, b, gap) {
+    return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+  }
+
+  // Pushes u out of the pinned rect p along the axis with the smallest move. Returns the new geometry.
+  function pushOut(u, p, gap) {
+    var opts = [
+      { x: p.x - gap - u.width, y: u.y }, { x: p.x + p.width + gap, y: u.y },
+      { x: u.x, y: p.y - gap - u.height }, { x: u.x, y: p.y + p.height + gap }
+    ];
+    opts.sort(function (a, b) { return Math.abs(a.x - u.x) + Math.abs(a.y - u.y) - Math.abs(b.x - u.x) - Math.abs(b.y - u.y); });
+    var g = u.clone(); g.x = opts[0].x; g.y = opts[0].y;
+    return g;
+  }
+
+  // Pin strategy: ELK has no fixed nodes, so every cell is laid out, pinned cells are put back at their exact
+  // coordinates, and unpinned vertices that now overlap a pinned one are pushed out of it (PIN_GAP of free space).
+  function opLayout(op) {
+    var algo = op.algorithm || 'verticalflow';
+    var entry;
+    if (algo === 'circle') entry = { layout: 'mxCircleLayout', config: {} };
+    else if (LAYOUTS[algo]) entry = EditorUi.CSV_ELK_LAYOUTS[LAYOUTS[algo]];
+    else throw new Error('unknown layout algorithm: ' + op.algorithm);
+    if (entry == null) throw new Error('drawio has no layout preset for: ' + algo);
+    var g = graph(), m = model();
+    var layouts = g.createLayouts([entry]);
+    var scope = op.scope ? new Set(op.scope.map(function (id) { return getCell(id).id; })) : null;
+    var layer = g.getDefaultParent();
+
+    var pinned = [];
+    (function walk(parent) {
+      for (var i = 0, n = m.getChildCount(parent); i < n; i++) {
+        var c = m.getChildAt(parent, i);
+        if (m.isVertex(c) && isPinned(c) && m.getGeometry(c) != null) pinned.push({ cell: c, geo: m.getGeometry(c).clone() });
+        walk(c);
+      }
+    })(m.getRoot());
+
+    var inScope = function (t) { return t != null && scope.has(t.id); };
+    layouts.forEach(function (layout) {
+      if (scope) {
+        layout.cellFilter = function (c) {
+          if (m.isEdge(c)) return inScope(m.getTerminal(c, true)) && inScope(m.getTerminal(c, false));
+          return scope.has(c.id);
+        };
+      }
+      if (scope && typeof layout.executeSync !== 'function') {
+        // mxGraphLayout (circle) has no cellFilter: ignore what is out of scope.
+        layout.isVertexIgnored = function (v) { return !scope.has(v.id); };
+        layout.isEdgeIgnored = function (ed) { return !inScope(m.getTerminal(ed, true)) || !inScope(m.getTerminal(ed, false)); };
+      }
+      (layout.executeSync || layout.execute).call(layout, layer);
+    });
+
+    // Anchor the new arrangement on the first pinned cell the layout moved, so the result stays
+    // next to it instead of landing far away. Cells the layout did not touch are left alone.
+    var anchor = null;
+    for (var k = 0; k < pinned.length && !anchor; k++) {
+      var now = m.getGeometry(pinned[k].cell);
+      if (m.getParent(pinned[k].cell) === layer && (now.x !== pinned[k].geo.x || now.y !== pinned[k].geo.y)) anchor = pinned[k];
+    }
+    if (anchor) {
+      var now0 = m.getGeometry(anchor.cell), dx = anchor.geo.x - now0.x, dy = anchor.geo.y - now0.y;
+      for (var j = 0, cnt = m.getChildCount(layer); j < cnt; j++) {
+        var ch = m.getChildAt(layer, j), cg = m.getGeometry(ch);
+        if (cg == null || isPinned(ch) || (scope && m.isVertex(ch) && !scope.has(ch.id))) continue;
+        if (m.isEdge(ch) && (!cg.points || !cg.points.length)) continue;
+        if (m.isEdge(ch) && scope && !(scope.has(m.getTerminal(ch, true).id) && scope.has(m.getTerminal(ch, false).id))) continue;
+        cg = cg.clone();
+        if (m.isEdge(ch)) cg.points = cg.points.map(function (pt) { return new mxPoint(pt.x + dx, pt.y + dy); });
+        else { cg.x += dx; cg.y += dy; }
+        m.setGeometry(ch, cg);
+      }
+    }
+    pinned.forEach(function (p) { m.setGeometry(p.cell, p.geo); });
+
+    // Push unpinned vertices off pinned ones. Few passes: a push can land on another pinned cell.
+    var moved = {};
+    for (var pass = 0; pass < 10; pass++) {
+      var changed = false;
+      for (var q = 0, total = m.getChildCount(layer); q < total; q++) {
+        var v = m.getChildAt(layer, q), vg = m.isVertex(v) ? m.getGeometry(v) : null;
+        if (vg == null || isPinned(v) || (scope && !scope.has(v.id))) continue;
+        for (var r = 0; r < pinned.length; r++) {
+          if (m.getParent(pinned[r].cell) !== layer || !rectsOverlap(vg, pinned[r].geo, PIN_GAP)) continue;
+          vg = pushOut(vg, pinned[r].geo, PIN_GAP);
+          m.setGeometry(v, vg);
+          moved[v.id] = true; changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    // Bend points computed for the old positions would now route through the wrong places.
+    for (var e = 0, ec = m.getChildCount(layer); e < ec; e++) {
+      var ed = m.getChildAt(layer, e), eg = m.isEdge(ed) ? m.getGeometry(ed) : null;
+      if (eg == null || !eg.points || !eg.points.length) continue;
+      var s0 = m.getTerminal(ed, true), t0 = m.getTerminal(ed, false);
+      if (scope && !(s0 && t0 && scope.has(s0.id) && scope.has(t0.id))) continue;
+      if ((s0 && (moved[s0.id] || isPinned(s0))) || (t0 && (moved[t0.id] || isPinned(t0)))) {
+        eg = eg.clone(); eg.points = []; m.setGeometry(ed, eg);
+      }
+    }
+  }
+
+  var OPS = { addNode: opAddNode, addEdge: opAddEdge, update: opUpdate, remove: opRemove, group: opGroup, pin: opPin, layout: opLayout };
+
+  // ---- public API ----
+  function applyOps(ops, pageId) {
+    var u = getUi(), um = u.editor.undoManager, m = model();
+    if (pageId != null && u.currentPage != null && u.currentPage.getId() !== pageId) {
+      var page = (u.pages || []).filter(function (p) { return p.getId() === pageId; })[0];
+      if (!page) return { ok: false, applied: 0, issues: [], error: 'unknown page: ' + pageId };
+      u.selectPage(page);
+      m = model();
+    }
+    var before = um.indexOfNextAdd, ctx = { issues: [] }, applied = 0;
+    m.beginUpdate();
+    try {
+      for (var i = 0; i < ops.length; i++) {
+        var fn = OPS[ops[i].op];
+        if (!fn) throw new Error('unknown op: ' + ops[i].op);
+        try { fn(ops[i], ctx); } catch (e) { throw new Error('op ' + i + ' (' + ops[i].op + '): ' + e.message); }
+        applied++;
+      }
+    } catch (e) {
+      m.endUpdate();
+      // Atomic: a failed patch leaves nothing behind.
+      if (um.indexOfNextAdd > before) { um.undo(); um.history.length = um.indexOfNextAdd; } // also drop the redo entry
+      return { ok: false, applied: 0, issues: ctx.issues, error: e.message };
+    }
+    m.endUpdate();
+    return { ok: true, applied: applied, issues: ctx.issues };
+  }
+
+  function pageSpec(id, name, root) {
+    var nodes = [], edges = [], parentOf = function (c) { return c.getParent(); };
+    (function walk(p) {
+      for (var i = 0, n = p.getChildCount(); i < n; i++) {
+        var c = p.getChildAt(i);
+        if (c.isVertex()) {
+          var g = c.getGeometry(), par = parentOf(c);
+          var node = { id: c.id, label: decodeLabel(c), shape: inferShape(c) };
+          if (par && par.isVertex()) node.parent = par.id;
+          if (isPinned(c)) node.pinned = true;
+          if (g) node.geometry = { x: g.x, y: g.y, w: g.width, h: g.height };
+          nodes.push(node);
+        } else if (c.isEdge()) {
+          var e = { id: c.id, source: c.source ? c.source.id : null, target: c.target ? c.target.id : null };
+          var l = decodeLabel(c);
+          if (l) e.label = l;
+          edges.push(e);
+        }
+        walk(c);
+      }
+    })(root);
+    return { id: id, name: name, nodes: nodes, edges: edges };
+  }
+
+  function getSpec() {
+    var u = getUi(), pages = [];
+    if (u.pages == null || u.pages.length === 0) {
+      return { file: '', pages: [pageSpec('page-1', 'Page-1', model().getRoot())] };
+    }
+    u.pages.forEach(function (p) {
+      var root;
+      if (p === u.currentPage) root = model().getRoot();
+      else { u.updatePageRoot(p); root = p.root; }
+      pages.push(pageSpec(p.getId(), p.getName(), root));
+    });
+    return { file: '', pages: pages };
+  }
+
+
+  // ---- measure: absolute geometry from the rendered view state, input of the L1 lint rules ----
+  function toHex(c) {
+    if (c == null) return undefined;
+    c = String(c).trim().toLowerCase();
+    if (c === '' || c === 'none' || c === 'default' || c === 'inherit') return undefined;
+    var m = /^#([0-9a-f]{3})$/.exec(c);
+    if (m) return '#' + m[1].split('').map(function (x) { return x + x; }).join('');
+    m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(c);
+    if (m) return '#' + m[1];
+    var el = document.createElement('span');
+    el.style.color = c;
+    if (!el.style.color) return undefined;
+    document.body.appendChild(el);
+    var rgb = /(\d+)[, ]+(\d+)[, ]+(\d+)/.exec(getComputedStyle(el).color);
+    document.body.removeChild(el);
+    if (!rgb) return undefined;
+    return '#' + [1, 2, 3].map(function (i) { return ('0' + Number(rgb[i]).toString(16)).slice(-2); }).join('');
+  }
+
+  function measure(pageId) {
+    var u = getUi(), g = graph();
+    if (pageId != null && u.currentPage != null && u.currentPage.getId() !== pageId) {
+      var page = (u.pages || []).filter(function (p) { return p.getId() === pageId; })[0];
+      if (!page) throw new Error('unknown page: ' + pageId);
+      u.selectPage(page);
+      g = graph();
+    }
+    var m = g.getModel(), view = g.view;
+    view.validate();
+    var s = view.scale, tx = view.translate.x, ty = view.translate.y;
+    var px = function (v) { return v / s - tx; }, py = function (v) { return v / s - ty; };
+    var rect = function (r) { return { x: px(r.x), y: py(r.y), w: r.width / s, h: r.height / s }; };
+    var cells = [];
+    (function walk(parent) {
+      for (var i = 0, n = m.getChildCount(parent); i < n; i++) {
+        var c = m.getChildAt(parent, i), st = view.getState(c);
+        walk(c);
+        if (st == null || !(m.isVertex(c) || m.isEdge(c))) continue;
+        var par = m.getParent(c), label = decodeLabel(c);
+        var fs = st.style[mxConstants.STYLE_FONTSIZE];
+        var item = { id: c.id, parent: par != null ? par.id : '1', label: label,
+          fontSize: fs != null ? Number(fs) : DEFAULT_FONT_SIZE };
+        if (label && st.text != null && st.text.boundingBox != null) item.labelBounds = rect(st.text.boundingBox);
+        if (m.isVertex(c)) {
+          var p = parseStyle(c.getStyle());
+          item.kind = 'vertex';
+          item.container = p.order[0] === 'group' || p.order[0] === 'swimlane' || p.map.container === '1';
+          item.shape = p.map.shape || p.order[0] || 'rect';
+          item.bounds = rect(st);
+          var fc = toHex(st.style[mxConstants.STYLE_FONTCOLOR]), fill = toHex(st.style[mxConstants.STYLE_FILLCOLOR]);
+          if (fc) item.fontColor = fc;
+          if (fill) item.fillColor = fill;
+          item.pinned = isPinned(c);
+        } else {
+          item.kind = 'edge';
+          item.source = c.source ? c.source.id : null;
+          item.target = c.target ? c.target.id : null;
+          item.points = (st.absolutePoints || []).filter(Boolean).map(function (pt) { return { x: px(pt.x), y: py(pt.y) }; });
+        }
+        cells.push(item);
+      }
+    })(m.getRoot());
+    var cur = u.currentPage;
+    return { page: cur != null ? cur.getId() : 'page-1', gridSize: g.gridSize, cells: cells };
+  }
+
+  function getSelection() {
+    return graph().getSelectionCells().map(function (c) { return c.id; });
+  }
+
+  // SVG markup of the current page; engine rasterises it with the browser.
+  function snapshot() {
+    var g = graph();
+    var svg = g.getSvg('#ffffff', 1, 20, true, false, true, true);
+    return mxUtils.getXml(svg);
+  }
+
+  function exportXml() {
+    return mxUtils.getXml(getUi().getXmlFileData(true, false, true));
+  }
+
+  function loadXml(xml) {
+    var u = getUi();
+    u.setFileData(xml);
+    u.editor.undoManager.clear();
+    u.editor.graph.clearSelection();
+    return true;
+  }
+
+  function undoDepth() { return getUi().editor.undoManager.indexOfNextAdd; }
+  function undo() { getUi().editor.undoManager.undo(); }
+
+  window.diagent = {
+    applyOps: applyOps, measure: measure, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
+    exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo
+  };
+})();

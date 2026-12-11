@@ -1,0 +1,255 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LayoutAlgorithm, MeasuredScene } from "@diagent/spec";
+import { Engine } from "../../../apps/daemon/src/engine.ts";
+
+let engine: Engine;
+let n = 0;
+const dir = mkdtempSync(join(tmpdir(), "diagent-bridge-"));
+const newFile = () => join(dir, `d${n++}.drawio`);
+const nodes = async (f: string) => (await engine.getSpec(f)).pages[0].nodes;
+const depth = (f: string) => engine.evaluate<number>(f, "diagent.undoDepth()");
+
+beforeAll(async () => {
+  engine = new Engine({ port: 0 });
+  await engine.start();
+}, 60000);
+afterAll(async () => { await engine.close(); });
+
+describe("bridge in real drawio", () => {
+  it("creates a diagram from empty with ids kept verbatim", async () => {
+    const file = newFile();
+    const r = await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "web", label: "Web", shape: "rounded" },
+      { op: "addNode", id: "db", label: "DB", shape: "cylinder" },
+      { op: "addEdge", id: "e1", source: "web", target: "db", label: "reads" },
+    ] });
+    expect(r).toMatchObject({ ok: true, applied: 3 });
+    const spec = await engine.getSpec(file);
+    expect(spec.pages[0].nodes.map((x) => [x.id, x.label, x.shape])).toEqual([["web", "Web", "rounded"], ["db", "DB", "cylinder"]]);
+    expect(spec.pages[0].edges).toEqual([{ id: "e1", source: "web", target: "db", label: "reads" }]);
+  });
+
+  it("update, remove (with connected edges) and edge ops", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "a", label: "A", geometry: { x: 0, y: 0 } },
+      { op: "addNode", id: "b", label: "B", geometry: { x: 200, y: 0 } },
+      { op: "addEdge", id: "e", source: "a", target: "b" },
+    ] });
+    await engine.applyPatch({ file, ops: [
+      { op: "update", id: "a", label: "A <&> 2", geometry: { x: 10, w: 150 }, style: { fillColor: "#ff0000" } },
+    ] });
+    const a = (await nodes(file)).find((x) => x.id === "a")!;
+    expect(a.label).toBe("A <&> 2");
+    expect(a.geometry).toMatchObject({ x: 10, y: 0, w: 150 });
+    await engine.applyPatch({ file, ops: [{ op: "remove", id: "a" }] });
+    const spec = await engine.getSpec(file);
+    expect(spec.pages[0].nodes.map((x) => x.id)).toEqual(["b"]);
+    expect(spec.pages[0].edges).toEqual([]);
+  });
+
+  it("a whole patch is one undo step", async () => {
+    const file = newFile();
+    await engine.open(file);
+    const before = await depth(file);
+    await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "a", label: "A" }, { op: "addNode", id: "b", label: "B" },
+      { op: "addEdge", id: "e", source: "a", target: "b" }, { op: "layout", algorithm: "verticalflow" },
+    ] });
+    expect(await depth(file)).toBe(before + 1);
+    await engine.evaluate(file, "diagent.undo()");
+    expect((await nodes(file)).length).toBe(0);
+  });
+
+  it("layout keeps pinned node coordinates unchanged", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "root", label: "Root", geometry: { x: 500, y: 300 } },
+      ...["a", "b", "c"].map((id) => ({ op: "addNode" as const, id, label: id })),
+      ...["a", "b", "c"].map((id) => ({ op: "addEdge" as const, id: `e${id}`, source: "root", target: id })),
+      { op: "pin", id: "root", pinned: true },
+      { op: "pin", id: "b", pinned: true },
+    ] });
+    const before = await nodes(file);
+    const r = await engine.applyPatch({ file, ops: [{ op: "layout", algorithm: "verticalflow" }] });
+    expect(r.ok).toBe(true);
+    const after = await nodes(file);
+    for (const id of ["root", "b"]) {
+      expect(after.find((x) => x.id === id)!.geometry).toEqual(before.find((x) => x.id === id)!.geometry);
+      expect(after.find((x) => x.id === id)!.pinned).toBe(true);
+    }
+    expect(after.find((x) => x.id === "a")!.geometry).not.toEqual(before.find((x) => x.id === "a")!.geometry);
+  });
+
+  it("every spec layout preset runs and moves nodes (catches renamed presets after a drawio upgrade)", async () => {
+    for (const algorithm of LayoutAlgorithm.options) {
+      const file = newFile();
+      await engine.applyPatch({ file, ops: [
+        ...["r", "x", "y", "z"].map((id) => ({ op: "addNode" as const, id, label: id, geometry: { x: 0, y: 0 } })),
+        ...["x", "y", "z"].map((id) => ({ op: "addEdge" as const, id: `e${id}`, source: "r", target: id })),
+      ] });
+      const r = await engine.applyPatch({ file, ops: [{ op: "layout", algorithm }] });
+      expect(r, algorithm).toMatchObject({ ok: true });
+      const pos = new Set((await nodes(file)).map((x) => `${x.geometry!.x},${x.geometry!.y}`));
+      expect(pos.size, algorithm).toBeGreaterThan(1);
+    }
+  });
+
+  it("old layout names are rejected", async () => {
+    const r = await engine.applyPatch({ file: newFile(), ops: [{ op: "layout", algorithm: "hierarchical" } as never] });
+    expect(r.ok).toBe(false);
+  });
+
+  it("layout with scope moves only those cells", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      ...["a", "b", "c", "d", "e"].map((id) => ({ op: "addNode" as const, id, label: id, geometry: { x: 7, y: 11 } })),
+      { op: "addEdge", id: "e1", source: "a", target: "b" }, { op: "addEdge", id: "e2", source: "a", target: "c" },
+      { op: "addEdge", id: "e3", source: "d", target: "e" },
+    ] });
+    const before = await nodes(file);
+    const r = await engine.applyPatch({ file, ops: [{ op: "layout", algorithm: "horizontalflow", scope: ["a", "b", "c"] }] });
+    expect(r.ok).toBe(true);
+    const after = await nodes(file);
+    for (const id of ["d", "e"]) expect(after.find((x) => x.id === id)!.geometry).toEqual(before.find((x) => x.id === id)!.geometry);
+    const moved = ["a", "b", "c"].map((id) => JSON.stringify(after.find((x) => x.id === id)!.geometry));
+    expect(new Set(moved).size).toBe(3);
+  });
+
+  it("circle layout runs, also with a scope", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      ...["a", "b", "c", "d"].map((id) => ({ op: "addNode" as const, id, label: id, geometry: { x: 0, y: 0 } })),
+    ] });
+    expect((await engine.applyPatch({ file, ops: [{ op: "layout", algorithm: "circle" }] })).ok).toBe(true);
+    expect(new Set((await nodes(file)).map((x) => `${x.geometry!.x},${x.geometry!.y}`)).size).toBe(4);
+    const f2 = newFile();
+    await engine.applyPatch({ file: f2, ops: ["a", "b", "c"].map((id) => ({ op: "addNode" as const, id, label: id, geometry: { x: 1, y: 2 } })) });
+    expect((await engine.applyPatch({ file: f2, ops: [{ op: "layout", algorithm: "circle", scope: ["a", "b"] }] })).ok).toBe(true);
+    const ns = await nodes(f2);
+    expect(ns.find((x) => x.id === "c")!.geometry).toMatchObject({ x: 1, y: 2 });
+    expect(ns.find((x) => x.id === "a")!.geometry).not.toEqual(ns.find((x) => x.id === "b")!.geometry);
+  });
+
+  it("no unpinned vertex overlaps a pinned one after layout", async () => {
+    for (const algorithm of ["verticalflow", "horizontaltree", "organic", "circle"] as const) {
+      const file = newFile();
+      // Pinned nodes sit where a layout would put the others (around the top left origin).
+      await engine.applyPatch({ file, ops: [
+        { op: "addNode", id: "p1", label: "P1", geometry: { x: 0, y: 0 } },
+        { op: "addNode", id: "p2", label: "P2", geometry: { x: 150, y: 80 } },
+        ...["a", "b", "c", "d", "e"].map((id) => ({ op: "addNode" as const, id, label: id })),
+        ...["a", "b", "c", "d", "e"].map((id) => ({ op: "addEdge" as const, id: `e${id}`, source: "p1", target: id })),
+        { op: "addEdge", id: "ep", source: "p1", target: "p2" },
+        { op: "pin", id: "p1", pinned: true }, { op: "pin", id: "p2", pinned: true },
+      ] });
+      const before = await nodes(file);
+      await engine.applyPatch({ file, ops: [{ op: "layout", algorithm }] });
+      const after = await nodes(file);
+      for (const id of ["p1", "p2"]) expect(after.find((x) => x.id === id)!.geometry, algorithm).toEqual(before.find((x) => x.id === id)!.geometry);
+      for (const u of after.filter((x) => !x.pinned)) for (const p of after.filter((x) => x.pinned)) {
+        const a = u.geometry!, b = p.geometry!;
+        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        expect(overlap, `${algorithm}: ${u.id} vs ${p.id}`).toBe(false);
+      }
+    }
+  });
+
+  it("addNode default sizes depend on the shape; explicit w/h wins", async () => {
+    const file = newFile();
+    const shapes = ["rect", "rounded", "ellipse", "rhombus", "note", "cylinder", "actor", "cloud"] as const;
+    await engine.applyPatch({ file, ops: [
+      ...shapes.map((shape) => ({ op: "addNode" as const, id: shape, label: shape, shape })),
+      { op: "addNode", id: "t", label: "A fairly long text label for sizing", shape: "text" },
+      { op: "addNode", id: "t2", label: "x", shape: "text" },
+      { op: "addNode", id: "half", label: "h", shape: "actor", geometry: { w: 50 } },
+    ] });
+    const g = (id: string) => (async () => (await nodes(file)).find((x) => x.id === id)!.geometry!)();
+    expect(await g("actor")).toMatchObject({ w: 30, h: 60 });
+    expect(await g("cylinder")).toMatchObject({ w: 60, h: 80 });
+    expect(await g("rhombus")).toMatchObject({ w: 80, h: 80 });
+    expect(await g("rect")).toMatchObject({ w: 120, h: 60 });
+    expect(await g("half")).toMatchObject({ w: 50, h: 60 });
+    const long = await g("t"), short = await g("t2");
+    expect(long.w).toBeGreaterThan(short.w);
+    expect(short.w).toBeGreaterThanOrEqual(40);
+  });
+
+  it("measure returns absolute bounds, edge polylines, label boxes and colors for known geometry", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "a", label: "Alpha", geometry: { x: 100, y: 50, w: 120, h: 60 }, style: { fillColor: "#ff0000", fontColor: "#0f0", fontSize: "16" } },
+      { op: "addNode", id: "b", label: "Beta", geometry: { x: 400, y: 50, w: 120, h: 60 } },
+      { op: "addNode", id: "c", label: "C", geometry: { x: 120, y: 300, w: 80, h: 40 } },
+      { op: "addEdge", id: "e", source: "a", target: "b", label: "link", style: { edgeStyle: "none" } },
+      { op: "addNode", id: "inner", label: "in", geometry: { x: 20, y: 40, w: 40, h: 30 } },
+      { op: "group", id: "g", children: ["inner"], label: "Grp" },
+      { op: "pin", id: "c", pinned: true },
+    ] });
+    const scene = await engine.measure(file);
+    const parsed = MeasuredScene.safeParse(scene);
+    expect(parsed.success, parsed.success ? "" : parsed.error.message).toBe(true);
+    expect(scene.gridSize).toBeGreaterThan(0);
+    const v = (id: string) => scene.cells.find((x) => x.id === id) as any;
+    expect(v("a")).toMatchObject({ kind: "vertex", container: false, pinned: false, label: "Alpha", fontSize: 16, fontColor: "#00ff00", fillColor: "#ff0000", bounds: { x: 100, y: 50, w: 120, h: 60 } });
+    expect(v("c")).toMatchObject({ pinned: true, bounds: { x: 120, y: 300, w: 80, h: 40 } });
+    expect(v("g").container).toBe(true);
+    // group at box - 20 padding, minus the 24 header, inner keeps its absolute position
+    expect(v("inner").bounds).toMatchObject({ x: 20, y: 40, w: 40, h: 30 });
+    expect(v("inner").parent).toBe("g");
+    const lb = v("a").labelBounds;
+    expect(lb.w).toBeGreaterThan(0);
+    expect(lb.x + lb.w / 2).toBeCloseTo(160, 0); // centered in the vertex
+    const e = v("e");
+    expect(e).toMatchObject({ kind: "edge", source: "a", target: "b", label: "link" });
+    expect(e.points.length).toBeGreaterThanOrEqual(2);
+    expect(e.points[0].x).toBeCloseTo(220, 0); // leaves a on its right side
+    expect(e.points.at(-1).x).toBeCloseTo(400, 0); // enters b on its left side
+    expect(e.labelBounds.w).toBeGreaterThan(0);
+  });
+
+  it("measure of a missing page throws; of an empty label has no labelBounds", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [{ op: "addNode", id: "a", label: "" }] });
+    const a = (await engine.measure(file)).cells[0] as any;
+    expect(a.labelBounds).toBeUndefined();
+    await expect(engine.measure(file, "nope")).rejects.toThrow(/unknown page/);
+  });
+
+  it("update does not move a pinned cell and reports a warning", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [{ op: "addNode", id: "p", label: "P", geometry: { x: 5, y: 6 } }, { op: "pin", id: "p", pinned: true }] });
+    const r = await engine.applyPatch({ file, ops: [{ op: "update", id: "p", geometry: { x: 99 } }] });
+    expect(r.ok).toBe(true);
+    expect(r.issues.find((i) => i.rule === "patch.pinned-not-moved")).toMatchObject({ severity: "warning", ids: ["p"] });
+    expect((await nodes(file))[0].geometry).toMatchObject({ x: 5, y: 6 });
+  });
+
+  it("group nests children and keeps their absolute position", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [
+      { op: "addNode", id: "a", label: "A", geometry: { x: 100, y: 100 } },
+      { op: "addNode", id: "b", label: "B", geometry: { x: 300, y: 100 } },
+      { op: "group", id: "g", children: ["a", "b"], label: "Group" },
+    ] });
+    const ns = await nodes(file);
+    expect(ns.find((x) => x.id === "a")!.parent).toBe("g");
+    expect(ns.find((x) => x.id === "g")!.shape).toBe("group");
+  });
+
+  it("failed patch is atomic: duplicate id and unknown id leave nothing behind", async () => {
+    const file = newFile();
+    await engine.applyPatch({ file, ops: [{ op: "addNode", id: "a", label: "A" }] });
+    const before = await depth(file);
+    const r1 = await engine.applyPatch({ file, ops: [{ op: "addNode", id: "z", label: "Z" }, { op: "addNode", id: "a", label: "dup" }] });
+    expect(r1.ok).toBe(false);
+    expect(r1.error).toMatch(/duplicate id: a/);
+    const r2 = await engine.applyPatch({ file, ops: [{ op: "addEdge", id: "e", source: "a", target: "nope" }] });
+    expect(r2.ok).toBe(false);
+    expect((await nodes(file)).map((x) => x.id)).toEqual(["a"]);
+    expect(await depth(file)).toBe(before);
+  });
+});
