@@ -4,7 +4,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import type { DiagramSpec, Issue, Patch, PatchResult } from "@diagent/spec";
+import type { DiagramSpec, Patch, PatchResult } from "@diagent/spec";
 import { startDaemon, type Daemon } from "../src/daemon.ts";
 import { FakeEngine, type EngineApi } from "../src/engine-api.ts";
 import { tempHome } from "./helpers.ts";
@@ -167,7 +167,6 @@ describe("per-file serial queue", () => {
         return engine.applyPatch(p);
       },
       getSpec: (f: string): Promise<DiagramSpec> => engine.getSpec(f),
-      lint: (f: string): Promise<Issue[]> => engine.lint(f),
       screenshot: (f: string) => engine.screenshot(f),
     };
     const { d } = await start(slow);
@@ -192,25 +191,17 @@ describe("per-file serial queue", () => {
 });
 
 describe("session.status", () => {
-  it("reports touched files and issues per session", async () => {
+  it("reports touched files per session", async () => {
     const { d } = await start();
     const c = await rpcClient(d.socketPath);
     await c.call("patch", { ...patch("/s1.drawio", "a"), session: "S1" });
-    await c.call("patch", {
-      session: "S1",
-      file: "/s2.drawio",
-      ops: [{ op: "addNode", id: "x", label: "", shape: "rect" }, { op: "addEdge", id: "e1", source: "x", target: "ghost" }],
-    });
+    await c.call("patch", { ...patch("/s2.drawio", "x"), session: "S1" });
     await c.call("patch", { ...patch("/other.drawio", "z"), session: "S2" });
     const s1 = (await c.call("session.status", { session: "S1" })).result;
     expect(s1.files.sort()).toEqual(["/s1.drawio", "/s2.drawio"]);
-    expect(s1.errors).toBe(1);
-    expect(s1.issues[0]).toMatchObject({ rule: "L0.dangling-edge", severity: "error", ids: ["e1", "ghost"] });
+    expect(s1).not.toHaveProperty("issues");
     const s2 = (await c.call("session.status", { session: "S2" })).result;
-    expect(s2).toMatchObject({ files: ["/other.drawio"], errors: 0 });
-    // fixing the file clears its issue
-    await c.call("patch", { session: "S1", file: "/s2.drawio", ops: [{ op: "addNode", id: "ghost", label: "", shape: "rect" }] });
-    expect((await c.call("session.status", { session: "S1" })).result.errors).toBe(0);
+    expect(s2).toMatchObject({ files: ["/other.drawio"] });
     c.close();
   });
 

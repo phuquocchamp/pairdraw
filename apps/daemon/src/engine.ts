@@ -5,8 +5,7 @@ import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { Patch, type DiagramSpec, type Issue, type MeasuredScene, type PatchResult } from "@diagent/spec";
-import * as lint from "@diagent/lint";
+import { Patch, type DiagramSpec, type MeasuredScene, type PatchResult } from "@diagent/spec";
 import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
 import { bridgeScriptPath } from "../../../packages/bridge/src/index.ts";
 
@@ -48,11 +47,6 @@ const CAPTURE_UI = `(() => {
     },
   });
 })();`;
-
-// lintScene (L1) lands in packages/lint separately: a missing export means "no L1 yet".
-type SceneLint = (scene: MeasuredScene) => Issue[];
-const lintScene = (lint as unknown as { lintScene?: SceneLint }).lintScene;
-export const hasLintScene = typeof lintScene === "function";
 
 export interface EngineOptions {
   port?: number; // default 4801; 0 picks a free port
@@ -179,24 +173,14 @@ export class Engine {
     const p = await this.pageFor(parsed.data.file);
     const r: PatchResult = await p.evaluate(([ops, page]) => (window as any).diagent.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null] as const);
     if (!r.ok) return r;
-    await hooks?.afterApply?.(); // before lint, so tabs see the change without waiting for the lint
-    // ok means the patch applied; lint errors are reported in issues, they do not fail it.
-    return { ...r, issues: [...r.issues, ...(await this.lint(parsed.data.file, parsed.data.page))] };
+    await hooks?.afterApply?.();
+    return r;
   }
 
-  /** Absolute geometry of a page as rendered by drawio (input of the L1 lint rules). */
+  /** Kept only because the bridge tests call it; nothing in the daemon uses it. Remove together with the bridge measure(). */
   async measure(file: string, pageId?: string): Promise<MeasuredScene> {
     const p = await this.pageFor(file);
     return p.evaluate((id) => (window as any).diagent.measure(id), pageId ?? null);
-  }
-
-  /** L0 issues from the exported XML plus L1 issues from the measured scene (when lintScene exists). */
-  async lint(file: string, pageId?: string): Promise<Issue[]> {
-    const p = await this.pageFor(file);
-    const xml: string = await p.evaluate(() => (window as any).diagent.exportXml());
-    const issues = lint.lintXml(xml);
-    if (lintScene) issues.push(...lintScene(await this.measure(file, pageId)));
-    return issues;
   }
 
   async getSpec(file: string): Promise<DiagramSpec> {
@@ -285,7 +269,6 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
       return r;
     },
     getSpec: (file) => engine.getSpec(file),
-    lint: (file) => engine.lint(file),
     screenshot: (file) => engine.screenshot(file),
     sync,
     close: () => engine.close(),

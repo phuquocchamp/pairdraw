@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Engine, hasLintScene } from "../src/engine.ts";
+import { Engine } from "../src/engine.ts";
 
 let engine: Engine;
 const dir = mkdtempSync(join(tmpdir(), "diagent-engine-"));
@@ -48,41 +48,5 @@ describe("Engine", () => {
   it("rejects an invalid patch without throwing", async () => {
     const r = await engine.applyPatch({ file: join(dir, "x.drawio"), ops: [] } as never);
     expect(r.ok).toBe(false);
-  });
-
-  it("lint: a clean diagram has no L0 errors and lint(file) equals the issues of the last patch", async () => {
-    const file = join(dir, "lint.drawio");
-    await engine.applyPatch({ file, ops: [{ op: "addNode", id: "a", label: "A" }] });
-    const r = await engine.applyPatch({ file, ops: [{ op: "addNode", id: "b", label: "B" }] });
-    expect(r.ok).toBe(true);
-    expect(r.issues.filter((i) => i.rule.startsWith("L0.") && i.severity === "error")).toEqual([]);
-    expect(await engine.lint(file)).toEqual(r.issues);
-  });
-
-  it("lint: an L0 issue in a loaded file is reported in issues without failing ok", async () => {
-    const file = join(dir, "bad.drawio");
-    writeFileSync(file, `<mxfile><diagram id="p1" name="Main"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="n1" value="Hi" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="10" y="20" width="100" height="40" as="geometry"/></mxCell><mxCell id="e1" edge="1" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`);
-    const r = await engine.applyPatch({ file, ops: [{ op: "addNode", id: "n2", label: "x", geometry: { x: 300, y: 300 } }] });
-    expect(r.ok).toBe(true);
-    expect(r.issues.some((i) => i.rule === "L0.edge-unconnected")).toBe(true);
-  });
-
-  it.skipIf(!hasLintScene)("lint: L1 issues appear when lintScene exists (overlapping nodes)", async () => {
-    const file = join(dir, "l1.drawio");
-    const r = await engine.applyPatch({ file, ops: [
-      { op: "addNode", id: "a", label: "A", geometry: { x: 0, y: 0 } },
-      { op: "addNode", id: "b", label: "B", geometry: { x: 10, y: 10 } },
-    ] });
-    expect(r.ok).toBe(true);
-    expect(r.issues.some((i) => i.rule.startsWith("L1."))).toBe(true);
-  });
-
-  it.skipIf(hasLintScene)("lint: without lintScene there are no L1 issues", async () => {
-    const file = join(dir, "nol1.drawio");
-    const r = await engine.applyPatch({ file, ops: [
-      { op: "addNode", id: "a", label: "A", geometry: { x: 0, y: 0 } },
-      { op: "addNode", id: "b", label: "B", geometry: { x: 10, y: 10 } },
-    ] });
-    expect(r.issues.some((i) => i.rule.startsWith("L1."))).toBe(false);
   });
 });

@@ -44,7 +44,7 @@ describe("diagent mcp", () => {
   it("two clients started at once share ONE daemon", async () => {
     const [a, b] = await Promise.all([connectClient("A"), connectClient("B")]);
     const names = (await a.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["check_diagram", "get_diagram", "open_in_editor", "patch_diagram", "screenshot"]);
+    expect(names).toEqual(["add_note", "clear_notes", "get_diagram", "open_in_editor", "patch_diagram", "screenshot"]);
     await a.callTool({ name: "patch_diagram", arguments: { file: "/x.drawio", ops: [{ op: "addNode", id: "n1", label: "hello" }] } });
     const spec = json(await b.callTool({ name: "get_diagram", arguments: { file: "/x.drawio" } }));
     expect(spec.pages[0].nodes.map((n: any) => n.id)).toEqual(["n1"]); // B sees A's write
@@ -55,16 +55,20 @@ describe("diagent mcp", () => {
     expect(statSync(join(home, "run", "token")).mode & 0o777).toBe(0o600);
   });
 
-  it("dangling edge returns the L0 error issue", async () => {
+  it("add_note and clear_notes validate input and reach the daemon", async () => {
     const a = await connectClient("C");
-    const res: any = await a.callTool({
-      name: "patch_diagram",
-      arguments: { file: "/y.drawio", ops: [{ op: "addNode", id: "a" }, { op: "addEdge", id: "e1", source: "a", target: "nope" }] },
-    });
-    const out = json(res);
-    expect(out.issues).toEqual([expect.objectContaining({ rule: "L0.dangling-edge", severity: "error", ids: ["e1", "nope"] })]);
-    const checked = json(await a.callTool({ name: "check_diagram", arguments: { file: "/y.drawio" } }));
-    expect(checked[0].rule).toBe("L0.dangling-edge");
+    const ok = json(await a.callTool({ name: "add_note", arguments: { file: "/y.drawio", text: "Check the <b>edge</b>", ids: ["a"], level: "warning" } }));
+    expect(ok).toMatchObject({ ok: true, count: 1 });
+    for (const bad of [
+      { file: "/y.drawio", text: "" },
+      { file: "/y.drawio", text: "x".repeat(501) },
+      { file: "/y.drawio", text: "x", level: "error" },
+      { file: "relative.drawio", text: "x" },
+    ]) {
+      const res: any = await a.callTool({ name: "add_note", arguments: bad });
+      expect(res.isError).toBe(true);
+    }
+    expect(json(await a.callTool({ name: "clear_notes", arguments: { file: "/y.drawio" } }))).toMatchObject({ ok: true, count: 0 });
   });
 
   it("rejects invalid input via zod", async () => {
@@ -86,12 +90,12 @@ describe("diagent mcp", () => {
     process.kill(pid, "SIGKILL");
     await new Promise((r) => setTimeout(r, 200));
     const fresh = await connectClient("G");
-    const res = json(await fresh.callTool({ name: "check_diagram", arguments: { file: "/z.drawio" } }));
-    expect(res).toEqual([]);
+    const res = json(await fresh.callTool({ name: "get_diagram", arguments: { file: "/z.drawio" } }));
+    expect(res.pages[0].nodes).toEqual([]);
     const [pid2] = daemonPids();
     expect(pid2).not.toBe(pid);
     // the old client reconnects transparently too
-    expect(json(await a.callTool({ name: "check_diagram", arguments: { file: "/z.drawio" } }))).toEqual([]);
+    expect(json(await a.callTool({ name: "get_diagram", arguments: { file: "/z.drawio" } })).pages[0].nodes).toEqual([]);
     expect(daemonPids()).toHaveLength(1);
     expect(existsSync(join(home, "run", "daemon.lock"))).toBe(true);
   });

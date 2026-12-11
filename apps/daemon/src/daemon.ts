@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createServer as createNet, type Server as NetServer, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
-import { Patch, type Issue } from "@diagent/spec";
+import { Patch } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
 import { lockPath, runDir, socketPath, tokenPath } from "./paths.ts";
 import { createHub } from "./sync-hub.ts";
@@ -156,7 +156,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   };
 
   const sessions = new Map<string, Session>();
-  const latestIssues = new Map<string, Issue[]>(); // by file
   const sessionKey = (session: unknown) => (typeof session === "string" && session ? session : "default");
   const touch = (session: unknown, file: string) => {
     const key = sessionKey(session);
@@ -206,8 +205,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
             engine.applyPatch(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) }),
           ),
         );
-        latestIssues.set(patch.file, res.issues);
-        if (res.ok) hub.scheduleSettle(patch.file, false);
         return res;
       }
       case "openUrl":
@@ -217,12 +214,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         touch(params.session, file);
         return serial(file, () => engine.getSpec(file));
       }
-      case "lint": {
+      case "addNote": {
         const file = fileOf(params);
         touch(params.session, file);
-        const issues = await serial(file, () => engine.lint(file));
-        latestIssues.set(file, issues);
-        return issues;
+        return hub.addNote(file, params.text, params.ids, params.level);
+      }
+      case "clearNotes": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        return hub.clearNotes(file);
       }
       case "screenshot": {
         const file = fileOf(params);
@@ -233,8 +233,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       case "session.status": {
         const key = typeof params?.session === "string" && params.session ? params.session : "default";
         const files = [...(sessions.get(key)?.files ?? [])];
-        const issues = files.flatMap((f) => latestIssues.get(f) ?? []);
-        return { session: key, files, issues, errors: issues.filter((i) => i.severity === "error").length };
+        return { session: key, files };
       }
       default:
         throw new Error(`unknown method ${method}`);

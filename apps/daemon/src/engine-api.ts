@@ -1,7 +1,7 @@
-import type { DiagramSpec, Issue, Patch, PatchResult } from "@diagent/spec";
+import type { DiagramSpec, Patch, PatchResult } from "@diagent/spec";
 
 export interface PatchHooks {
-  // Called once the ops are applied, before lint and save, so tabs can be updated early.
+  // Called once the ops are applied, before save, so tabs can be updated early.
   afterApply?: () => Promise<void> | void;
 }
 
@@ -24,7 +24,6 @@ export interface EngineSync {
 export interface EngineApi {
   applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
   getSpec(file: string): Promise<DiagramSpec>;
-  lint(file: string): Promise<Issue[]>;
   screenshot(file: string): Promise<Buffer>;
   sync?: EngineSync;
 }
@@ -39,7 +38,7 @@ type FakeNode = { id: string; label: string; shape: string; parent?: string };
 type FakeEdge = { id: string; source: string; target: string; label?: string };
 type FakeDoc = { nodes: Map<string, FakeNode>; edges: Map<string, FakeEdge> };
 
-// In-memory engine for transport tests. Deterministic; dangling edges are reported at the end of a patch.
+// In-memory engine for transport tests. Deterministic.
 export class FakeEngine implements EngineApi {
   private docs = new Map<string, FakeDoc>();
   private opts: { delayMs?: number };
@@ -68,7 +67,7 @@ export class FakeEngine implements EngineApi {
         for (const [eid, e] of d.edges) if (e.source === op.id || e.target === op.id) d.edges.delete(eid);
       }
     }
-    return { ok: true, applied: p.ops.length, issues: await this.lint(p.file) };
+    return { ok: true, applied: p.ops.length, issues: [] };
   }
 
   async getSpec(file: string): Promise<DiagramSpec> {
@@ -77,25 +76,6 @@ export class FakeEngine implements EngineApi {
       file,
       pages: [{ id: "page-1", name: "Page-1", nodes: [...d.nodes.values()], edges: [...d.edges.values()] }],
     };
-  }
-
-  async lint(file: string): Promise<Issue[]> {
-    const d = this.doc(file);
-    const issues: Issue[] = [];
-    for (const e of d.edges.values()) {
-      for (const end of [e.source, e.target]) {
-        if (!d.nodes.has(end)) {
-          issues.push({
-            rule: "L0.dangling-edge",
-            severity: "error",
-            ids: [e.id, end],
-            message: `edge ${e.id} references missing id ${end}`,
-            hint: `add node ${end} or remove edge ${e.id}`,
-          });
-        }
-      }
-    }
-    return issues;
   }
 
   async screenshot(_file: string): Promise<Buffer> {

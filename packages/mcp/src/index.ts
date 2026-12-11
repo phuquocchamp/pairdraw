@@ -28,16 +28,11 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
   );
   server.registerTool(
     "patch_diagram",
-    { description: "Apply structured patch ops to a diagram. Returns applied count and lint issues.", inputSchema: Patch.shape },
+    { description: "Apply structured patch ops to a diagram. Returns the applied count and notes about how the patch was applied.", inputSchema: Patch.shape },
     async (args) => {
       const res = await call("patch", args);
       return text(res, !res.ok);
     },
-  );
-  server.registerTool(
-    "check_diagram",
-    { description: "Lint a diagram and return issues.", inputSchema: { file: File } },
-    async ({ file }) => text(await call("lint", { file })),
   );
   server.registerTool(
     "screenshot",
@@ -46,6 +41,25 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
       const { png } = await call("screenshot", { file });
       return { content: [{ type: "image" as const, data: png, mimeType: "image/png" }] };
     },
+  );
+  server.registerTool(
+    "add_note",
+    {
+      description:
+        "Show a short note to the user in the tab editor's notes panel, optionally tied to cell ids (clicking the note selects them). Plain text only, at most 500 characters.",
+      inputSchema: {
+        file: EditorFile,
+        text: z.string().trim().min(1).max(500).describe("plain text, never rendered as HTML"),
+        ids: z.array(z.string().min(1)).max(100).optional().describe("cell ids the note is about"),
+        level: z.enum(["info", "warning"]).optional(),
+      },
+    },
+    async (args) => text(await call("addNote", args)),
+  );
+  server.registerTool(
+    "clear_notes",
+    { description: "Remove all notes of a diagram from the tab editor's notes panel.", inputSchema: { file: EditorFile } },
+    async ({ file }) => text(await call("clearNotes", { file })),
   );
   server.registerTool(
     "open_in_editor",

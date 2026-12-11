@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { unwatchFile, watchFile } from "node:fs";
 import type { WebSocket } from "ws";
-import type { Issue } from "@diagent/spec";
 import type { DiffResult, EngineApi } from "./engine-api.ts";
 
 // Live sync between the engine page (the authority) and tab editors.
@@ -9,15 +8,18 @@ import type { DiffResult, EngineApi } from "./engine-api.ts";
 // Protocol (JSON over WS /sync?file=<canonical path>)
 //   tab -> daemon  {t:"hello"} | {t:"resync"}      full state request
 //                  {t:"change", id, diff}           local edit as a drawio pages diff
-//   daemon -> tab  {t:"full", xml, hash, rev, client, reason, issues, agent, status}
+//   daemon -> tab  {t:"full", xml, hash, rev, client, reason, notes, agent, status}
 //                  {t:"diff", diff|null, hash, rev, from, id, source}   engine's resulting diff, "from" = client id
-//                  {t:"issues", issues} {t:"agent", online, applying} {t:"status", state}
+//                  {t:"notes", notes} {t:"agent", online, applying} {t:"status", state}
 // Every change of a file runs in the daemon's per-file queue, so the order is total. A tab diff is applied to the engine
 // page; the diff the engine page then reports (which includes its own winning values on a same-property conflict)
 // goes to every tab, the sender included (it carries id, so the sender treats it as the ack).
 
 type Client = { id: string; ws: WebSocket; file: string; ready: boolean };
 type Serial = <T>(file: string, fn: () => Promise<T>) => Promise<T>;
+export type Note = { id: string; text: string; ids: string[]; level: "info" | "warning"; at: number };
+const MAX_NOTES = 50;
+const MAX_NOTE_TEXT = 500;
 type Meta = { source: "tab" | "agent" | "external"; from?: Client; id?: unknown };
 
 export interface HubOptions {
@@ -32,7 +34,7 @@ export function createHub(opts: HubOptions) {
   const sync = engine.sync;
   const rooms = new Map<string, Set<Client>>();
   const revs = new Map<string, number>();
-  const lintIssues = new Map<string, Issue[]>(); // latest Engine.lint result by file
+  const notes = new Map<string, Note[]>(); // agent notes by file, oldest first
   const status = new Map<string, string>();
   const applying = new Set<string>();
   const lastSeen = new Map<string, number>(); // MCP session -> ms
@@ -66,18 +68,9 @@ export function createHub(opts: HubOptions) {
     broadcast(file, { t: "status", state });
   }
 
-  async function pushIssues(file: string): Promise<Issue[]> {
-    const issues = await engine.lint(file);
-    lintIssues.set(file, issues);
-    broadcast(file, { t: "issues", issues });
-    return issues;
-  }
-
   async function fullMsg(file: string, c: Client, reason: string) {
     const snap = await sync!.snapshot(file);
-    const issues = lintIssues.get(file) ?? (await engine.lint(file).catch(() => []));
-    lintIssues.set(file, issues);
-    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, issues, agent: agentMsg(file), status: status.get(file) ?? "saved" };
+    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], agent: agentMsg(file), status: status.get(file) ?? "saved" };
   }
 
   // After any mutation of the engine page (call inside the file's queue): report the engine's diff to the tabs.
@@ -95,16 +88,15 @@ export function createHub(opts: HubOptions) {
     if (sync) await publish(file, await sync.takeDiff(file), meta);
   }
 
-  // Saves (when asked) and lints once the burst of changes is applied. Coalesced: one queued run covers every change before it.
-  function scheduleSettle(file: string, save: boolean) {
+  // Saves once the burst of tab changes is applied. Coalesced: one queued run covers every change before it.
+  function scheduleSettle(file: string) {
     if (!sync || settleQueued.has(file)) return;
     settleQueued.add(file);
-    if (save) setStatus(file, "saving");
+    setStatus(file, "saving");
     void serial(file, async () => {
       settleQueued.delete(file);
       try {
-        if (save) await sync.save(file);
-        await pushIssues(file);
+        await sync.save(file);
         if (!settleQueued.has(file)) setStatus(file, "saved");
       } catch (e: any) {
         if (/changed on disk/.test(e?.message ?? "")) await reload(file);
@@ -123,7 +115,6 @@ export function createHub(opts: HubOptions) {
       return;
     }
     await afterMutation(file, { source: "external" });
-    await pushIssues(file).catch(() => {});
     setStatus(file, "saved");
   }
 
@@ -161,7 +152,7 @@ export function createHub(opts: HubOptions) {
           const r = await sync!.applyDiff(file, m.diff);
           await publish(file, r, { source: "tab", from: c, id: m.id });
           if (r.error) send(c, await fullMsg(file, c, "error"));
-          scheduleSettle(file, true);
+          scheduleSettle(file);
         }).catch(() => hello("error"));
       }
     });
@@ -172,12 +163,31 @@ export function createHub(opts: HubOptions) {
     });
   }
 
+  function addNote(file: string, text: unknown, ids: unknown, level: unknown) {
+    if (typeof text !== "string" || !text.trim() || text.length > MAX_NOTE_TEXT) throw new Error(`text is required, at most ${MAX_NOTE_TEXT} characters`);
+    if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || ids.some((i) => typeof i !== "string"))) throw new Error("ids must be an array of strings");
+    if (level !== undefined && level !== "info" && level !== "warning") throw new Error('level must be "info" or "warning"');
+    const note: Note = { id: randomBytes(6).toString("hex"), text, ids: (ids as string[] | undefined) ?? [], level: (level as Note["level"] | undefined) ?? "info", at: Date.now() };
+    const list = [...(notes.get(file) ?? []), note].slice(-MAX_NOTES);
+    notes.set(file, list);
+    broadcast(file, { t: "notes", notes: list });
+    return { ok: true, id: note.id, count: list.length };
+  }
+
+  function clearNotes(file: string) {
+    notes.delete(file);
+    broadcast(file, { t: "notes", notes: [] });
+    return { ok: true, count: 0 };
+  }
+
   return {
     enabled: sync !== undefined,
     attach,
     watch,
     afterMutation,
     scheduleSettle,
+    addNote,
+    clearNotes,
     touchAgent(session: string) {
       lastSeen.set(session, Date.now());
       if (!lastOnline) {

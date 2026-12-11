@@ -13,7 +13,7 @@
   var S = window.diagentSync = {
     file: file,
     status: 'offline', // saved | saving | changed-on-disk | offline
-    issues: [],
+    notes: [], // agent notes, oldest first
     agent: { online: false, applying: false },
     stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, errors: [] },
     on: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
@@ -125,9 +125,9 @@
       resyncing = false;
       S.stats.fulls++;
       S.stats.lastFullHash = S.hash() === msg.hash;
-      S.issues = msg.issues || [];
+      S.notes = msg.notes || [];
       S.agent = msg.agent || S.agent;
-      S.emit('issues', S.issues);
+      S.emit('notes', S.notes);
       S.emit('agent', S.agent);
       clearTimeout(diskTimer);
       diskHold = false;
@@ -146,7 +146,7 @@
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'full') onFull(msg);
       else if (msg.t === 'diff') onDiff(msg);
-      else if (msg.t === 'issues') { S.issues = msg.issues; S.emit('issues', S.issues); }
+      else if (msg.t === 'notes') { S.notes = msg.notes; S.emit('notes', S.notes); }
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {
         if (msg.state === 'saved' && (pending > 0 || diskHold)) return; // waiting for the engine's answer, or showing a reload
