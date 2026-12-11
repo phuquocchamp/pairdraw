@@ -1,10 +1,10 @@
 ---
 name: review
-description: Review a draw.io diagram for correctness, fidelity to the request and visual quality. Use when the user runs /diagent:review or asks for a diagram check.
+description: Review a draw.io diagram against the diagramming checklists and the user's request, and return concrete fixes without editing. Use when the user runs /diagent:review or asks for a second opinion on a diagram.
 ---
 
 # Review a diagram
 
-1. Delegate to the diagram-reviewer agent with the file path and the original request.
-2. Report its verdict: lint issues (L0 to L2), missing or invented entities (L3), visual problems (L4).
-3. Do not edit the diagram unless the user asks. Propose patch_diagram ops instead.
+1. Delegate to the `diagram-reviewer` agent. Give it the absolute file path and the original request.
+2. Report its verdict: the score, the findings (cell ids and the fix for each), and the fidelity result (missing or invented entities).
+3. Do not edit the diagram unless the user asks. When they do, apply the suggested `patch_diagram` ops with the workflow of the `diagramming` skill.

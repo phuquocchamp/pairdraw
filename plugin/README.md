@@ -1,23 +1,30 @@
 # Diagent Claude Code plugin
 
-Agent-first draw.io diagramming for Claude Code: MCP tools, lint feedback hooks, skills and a reviewer agent.
+Agent-first draw.io diagramming for Claude Code: MCP tools, a raw-edit guard, skills with self-check checklists and a reviewer agent.
 
 ## Contents
 
 - `.mcp.json`: the `diagent` MCP server, a stdio proxy to the Diagent daemon (starts the daemon when none runs).
-- `hooks/`: SessionStart (injects the core rules), PreToolUse (blocks raw edits of `*.drawio`), PostToolUse (lint feedback and session tracking), Stop (blocks the end of a turn while touched diagrams still have errors).
-- `skills/diagramming`, `skills/review`, `agents/diagram-reviewer.md`.
+- `hooks/`: SessionStart (injects the core rules when the project has `.drawio` files or `.diagent/`) and PreToolUse (blocks raw edits of `*.drawio`). No hook judges diagram quality.
+- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for flowchart, sequence, ER, C4, AWS and BPMN), `skills/review`, `agents/diagram-reviewer.md`.
 
 ## Dev layout
 
-`.mcp.json` runs `node ${CLAUDE_PLUGIN_ROOT}/../packages/mcp/src/cli.ts`, and the Stop hook imports `../../packages/lint/src/index.ts`. Both assume the plugin directory sits next to `packages/` in this monorepo (Node 25 or newer runs the `.ts` sources). A packaged release will need a bundled build instead.
+`.mcp.json` runs `node ${CLAUDE_PLUGIN_ROOT}/../packages/mcp/src/cli.ts`, which assumes the plugin directory sits next to `packages/` in this monorepo (Node 25 or newer runs the `.ts` sources). The hooks are plain `.mjs` files with no workspace imports. A packaged release will need a bundled build instead.
 
 `test/stub-mcp.mjs` is a stub MCP server used by tests only.
 
-## How the hooks work
+## How checking works
 
-- PostToolUse on `mcp__plugin_diagent_diagent__.*` records `tool_input.file` and the latest errors in `<cwd>/.diagent/run/session-<session_id>.json`.
-- Stop re-checks those files: through the daemon socket (`$DIAGENT_HOME` or `~/.diagent`, `run/daemon.sock`, method `lint`) when it answers, otherwise with the L0 lint. It blocks only when errors remain, never when `stop_hook_active` is set, and gives the daemon up to 20 seconds (a cold daemon starts a browser for its first lint). When a touched diagram could not be checked at all (no daemon and the L0 lint failed, or the budget ran out) it still allows the stop and shows a `systemMessage` naming the files, so an unchecked diagram never passes silently.
+Diagent does not lint. The agent checks its own work, guided by the `diagramming` skill:
+
+1. Patch in small batches with `patch_diagram`.
+2. Self-check: call `screenshot` and `get_diagram`, then walk `skills/diagramming/checklist.md` and the file for the diagram kind. The checklist also lists what is not a problem (nesting in boundaries, boundaries that overlap on purpose, edges crossing boundary borders).
+3. Fix, then tell the user with `add_note` what changed or what needs their decision.
+
+For a second opinion, `/diagent:review` runs the read-only `diagram-reviewer` agent (tools `get_diagram` and `screenshot` only). It scores the diagram against the same checklists and the request, and returns fixes without editing.
+
+Nothing blocks the end of a turn. Only the PreToolUse guard denies actions, and only raw edits of `.drawio` files, to keep the agent on the MCP tools.
 
 ## Limits of the raw-edit guard
 
@@ -29,7 +36,7 @@ PreToolUse is a heuristic, not a sandbox. It denies Write, Edit, MultiEdit and N
 - Editors and tools that write the file themselves (`vim`, `code`, `git apply`, `unzip`, `tar`).
 - `git checkout` and `git restore` of a diagram are allowed on purpose: they are the user's version control restoring a known file. The daemon reloads a file that changed on disk.
 
-What slips through is still caught afterwards: PostToolUse lints every diagram tool result and Stop re-checks the touched files.
+What slips through is not detected by the plugin. The daemon reloads a file that changed on disk.
 
 ## Tests
 
