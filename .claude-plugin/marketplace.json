@@ -1,0 +1,15 @@
+{
+  "name": "diagent",
+  "owner": { "name": "Diagent" },
+  "description": "Marketplace of the Diagent Claude Code plugin",
+  "plugins": [
+    {
+      "name": "diagent",
+      "source": "./plugin",
+      "description": "Agent-first drawio diagramming: MCP tools, a raw-edit guard, self-check skills and a reviewer agent",
+      "version": "0.1.0",
+      "category": "productivity",
+      "tags": ["drawio", "diagram", "mcp", "diagramming"]
+    }
+  ]
+}

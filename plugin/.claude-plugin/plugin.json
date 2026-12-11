@@ -1,6 +1,8 @@
 {
   "name": "diagent",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Agent-first drawio diagramming: MCP tools, a raw-edit guard, self-check skills and a reviewer agent",
-  "author": { "name": "Diagent" }
+  "author": { "name": "Diagent" },
+  "license": "Apache-2.0",
+  "keywords": ["drawio", "diagram", "mcp"]
 }

@@ -4,13 +4,18 @@ Agent-first draw.io diagramming for Claude Code: MCP tools, a raw-edit guard, sk
 
 ## Contents
 
-- `.mcp.json`: the `diagent` MCP server, a stdio proxy to the Diagent daemon (starts the daemon when none runs).
+- `.mcp.json`: the `diagent` MCP server (`node server/diagent.mjs mcp`), a stdio proxy to the Diagent daemon (starts the daemon when none runs).
 - `hooks/`: SessionStart (injects the core rules when the project has `.drawio` files or `.diagent/`) and PreToolUse (blocks raw edits of `*.drawio`). No hook judges diagram quality.
-- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for flowchart, sequence, ER, C4, AWS and BPMN), `skills/review`, `agents/diagram-reviewer.md`.
+- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for flowchart, sequence, ER, C4, AWS and BPMN), `skills/review`, `skills/doctor` (`/diagent:doctor`), `agents/diagram-reviewer.md`.
 
-## Dev layout
+## Install and layout
 
-`.mcp.json` runs `node ${CLAUDE_PLUGIN_ROOT}/../packages/mcp/src/cli.ts`, which assumes the plugin directory sits next to `packages/` in this monorepo (Node 25 or newer runs the `.ts` sources). The hooks are plain `.mjs` files with no workspace imports. A packaged release will need a bundled build instead.
+```
+claude plugin marketplace add <owner>/diagent
+claude plugin install diagent@diagent
+```
+
+Claude Code copies this folder into its cache, so nothing here may point outside it. `server/` is the build output of `pnpm build:plugin` (`diagent.mjs` plus `assets/`): plain JS, Node 22 or newer, committed. `playwright-core` is the only runtime dependency left out of the bundle; Claude Code installs it from `package.json` and `package-lock.json`. `bin/diagent` runs `server/diagent.mjs` (`open`, `doctor`). The draw.io web app is downloaded on first use; see the root README.
 
 `test/stub-mcp.mjs` is a stub MCP server used by tests only.
 
