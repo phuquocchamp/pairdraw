@@ -1,0 +1,13 @@
+{
+  "name": "@diagent/plugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@diagent/spec": "workspace:*",
+    "@diagent/lint": "workspace:*"
+  }
+}
