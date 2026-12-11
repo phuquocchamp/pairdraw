@@ -1,0 +1,8 @@
+iter 28: alive@1500=6 pids=59315,59316,59317,59318,59319,59320 lock="59281"
+  pid 59315 exit=null/null at=still alive@4500 owner=true err=diagent daemon pid=59315 socket=/private/tmp/claude-1574288596/s/612464129103/scratchpad/f6/homes/hOKQSVw/run/daemon.sock http=127.0.0.1:64979
+  pid 59316 exit=0/null at=1649 owner=false err=
+  pid 59317 exit=0/null at=1649 owner=false err=
+  pid 59318 exit=0/null at=1649 owner=false err=
+  pid 59319 exit=0/null at=1649 owner=false err=
+  pid 59320 exit=0/null at=1649 owner=false err=
+bad 1/40 doubleOwner=0 lastLoserExit ms p50=448 p90=921 max=1649

@@ -1,0 +1,16 @@
+== orig (under engine.test loop)
+iter 31: alive@1500=2 pids=74728,74731 lock="74728 Sat Dec 12 00:05:39 2026"
+bad 1/40 doubleOwner=0 lastLoserExit ms p50=614 p90=1002 max=1509 | takeover ms p50=514 p90=900 max=1425 | lastLoserExit-takeover ms p50=106 p90=137 max=139
+== orig (idle)
+iter 4: alive@1500=5 pids=78885,78886,78887,78888,78889 lock="78885 Sat Dec 12 00:06:28 2026"
+iter 16: alive@1500=6 pids=82404,82405,82406,82407,82408,82409 lock="82382"
+bad 2/30 doubleOwner=0 lastLoserExit ms p50=478 p90=1244 max=1995 | takeover ms p50=375 p90=1178 max=1867 | lastLoserExit-takeover ms p50=91 p90=123 max=128
+== fixed (under engine.test loop)
+iter 7: alive@1500=6 pids=89340,89341,89342,89344,89345,89347 lock="89241"
+iter 31: alive@1500=6 pids=96827,96828,96829,96830,96831,96832 lock="96828 Sat Dec 12 00:09:40 2026"
+iter 33: alive@1500=6 pids=97451,97452,97453,97454,97455,97456 lock="97419"
+iter 36: alive@1500=6 pids=98597,98598,98599,98600,98601,98602 lock="98508"
+iter 38: alive@1500=6 pids=99222,99223,99224,99225,99226,99227 lock="99220"
+bad 5/40 doubleOwner=0 lastLoserExit ms p50=674 p90=1644 max=3028 | takeover ms p50=619 p90=1608 max=2988 | lastLoserExit-takeover ms p50=42 p90=112 max=722
+== fixed (idle)
+bad 0/30 doubleOwner=0 lastLoserExit ms p50=460 p90=1007 max=1121 | takeover ms p50=420 p90=966 max=1061 | lastLoserExit-takeover ms p50=31 p90=59 max=70

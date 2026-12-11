@@ -1,0 +1,15 @@
+iter 1: alive@1500=6 pids=14918,14919,14920,14922,14923,14924 lock="14895"
+  pid 14918 exit=null/null at=still alive@4500 owner=true err=diagent daemon pid=14918 socket=/private/tmp/claude-1574288596/s/612464129103/scratchpad/f6/homes/hJ93eGE/run/daemon.sock http=127.0.0.1:64304
+  pid 14919 exit=0/null at=2033 owner=false err=
+  pid 14920 exit=0/null at=2085 owner=false err=
+  pid 14922 exit=0/null at=2051 owner=false err=
+  pid 14923 exit=0/null at=2121 owner=false err=
+  pid 14924 exit=0/null at=2065 owner=false err=
+iter 17: alive@1500=4 pids=21858,21859,21860,21863 lock="21860 Fri Dec 11 23:55:47 2026"
+  pid 21858 exit=0/null at=1654 owner=false err=
+  pid 21859 exit=0/null at=1781 owner=false err=
+  pid 21860 exit=null/null at=still alive@4500 owner=true err=diagent daemon pid=21860 socket=/private/tmp/claude-1574288596/s/612464129103/scratchpad/f6/homes/hlGwTTY/run/daemon.sock http=127.0.0.1:64479
+  pid 21861 exit=0/null at=1349 owner=false err=
+  pid 21862 exit=0/null at=1480 owner=false err=
+  pid 21863 exit=0/null at=1914 owner=false err=
+bad 2/40
