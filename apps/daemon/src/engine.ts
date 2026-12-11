@@ -58,7 +58,6 @@ export class Engine {
   private browser?: Browser;
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
-  private renderPage?: Page;
   private bridgeSource?: string;
   private syncSource?: string;
   // Text of each file as last read from or written to disk. A different text on disk means an external change.
@@ -79,15 +78,32 @@ export class Engine {
   async start(): Promise<void> {
     const t0 = performance.now();
     const root = resolve(this.opts.webroot ?? DRAWIO_ROOT);
+    // Own Host only (DNS rebinding), GET/HEAD only, files under the webapp root only.
     this.server = createServer((req, res) => {
-      const path = decodeURIComponent((req.url ?? "/").split("?")[0]);
+      const host = req.headers.host;
+      if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) {
+        res.statusCode = 403;
+        return res.end();
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        res.statusCode = 405;
+        return res.end();
+      }
+      let path: string;
+      try {
+        path = decodeURIComponent((req.url ?? "/").split("?")[0]);
+      } catch {
+        res.statusCode = 400;
+        return res.end();
+      }
       const file = resolve(join(root, path === "/" ? "index.html" : path));
       if (!file.startsWith(root + sep) || !existsSync(file) || statSync(file).isDirectory()) {
         res.statusCode = 404;
         return res.end();
       }
       res.setHeader("content-type", MIME[extname(file)] ?? "application/octet-stream");
-      createReadStream(file).pipe(res);
+      if (req.method === "HEAD") return res.end();
+      createReadStream(file).on("error", () => res.destroy()).pipe(res);
     });
     await new Promise<void>((ok) => this.server!.listen(this.port, "127.0.0.1", ok));
     this.port = (this.server.address() as AddressInfo).port;
@@ -115,18 +131,23 @@ export class Engine {
     if (!this.context) await this.start();
     await this.close1(file);
     const page = await this.context!.newPage();
-    page.on("pageerror", (e) => console.error("[drawio pageerror]", e.message));
-    await page.addInitScript({ content: CAPTURE_UI });
-    await page.goto(`http://127.0.0.1:${this.port}/index.html?${URL_PARAMS}`);
-    await page.waitForFunction(
-      "(() => { const ui = window.__diagentUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
-      null, { timeout: 30000 });
-    await page.addScriptTag({ content: this.bridgeSource! });
-    await page.addScriptTag({ content: this.syncSource! });
-    const text = await this.readDisk(file);
-    await page.evaluate((x) => { (window as any).diagent.loadXml(x); (window as any).diagentSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
-    this.disk.set(file, text);
-    this.pages.set(file, page);
+    try {
+      page.on("pageerror", (e) => console.error("[drawio pageerror]", e.message));
+      await page.addInitScript({ content: CAPTURE_UI });
+      await page.goto(`http://127.0.0.1:${this.port}/index.html?${URL_PARAMS}`);
+      await page.waitForFunction(
+        "(() => { const ui = window.__diagentUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
+        null, { timeout: 30000 });
+      await page.addScriptTag({ content: this.bridgeSource! });
+      await page.addScriptTag({ content: this.syncSource! });
+      const text = await this.readDisk(file);
+      await page.evaluate((x) => { (window as any).diagent.loadXml(x); (window as any).diagentSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
+      this.disk.set(file, text);
+      this.pages.set(file, page);
+    } catch (e) {
+      await page.close().catch(() => {});
+      throw e;
+    }
   }
 
   private async readDisk(file: string): Promise<string | null> {
@@ -188,9 +209,14 @@ export class Engine {
   async screenshot(file: string): Promise<Buffer> {
     const p = await this.pageFor(file);
     const svg: string = await p.evaluate(() => (window as any).diagent.snapshot());
-    this.renderPage ??= await this.context!.newPage();
-    await this.renderPage.setContent(`<!doctype html><body style="margin:0;background:#fff">${svg}</body>`);
-    return this.renderPage.locator("svg").first().screenshot();
+    // One render page per call: a shared page would let concurrent screenshots overwrite each other.
+    const page = await this.context!.newPage();
+    try {
+      await page.setContent(`<!doctype html><body style="margin:0;background:#fff">${svg}</body>`);
+      return await page.locator("svg").first().screenshot();
+    } finally {
+      await page.close().catch(() => {});
+    }
   }
 
   /** Writes uncompressed XML atomically (temp file, fsync, rename). Refuses to overwrite a file that changed on disk
@@ -230,7 +256,7 @@ export class Engine {
     await new Promise<void>((ok) => (server ? server.close(() => ok()) : ok()));
     this.pages.clear();
     this.disk.clear();
-    this.browser = this.context = this.server = this.renderPage = undefined;
+    this.browser = this.context = this.server = undefined;
   }
 
   private async close1(file: string): Promise<void> {
@@ -249,7 +275,12 @@ export class Engine {
 /** Adapter used by main.ts. Saves the file after every successful patch (file on disk is the source of truth). */
 export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi & { close(): Promise<void> }> {
   const engine = new Engine({ port: 0, ...opts });
-  await engine.start();
+  try {
+    await engine.start();
+  } catch (err) {
+    await engine.close(); // Chrome may already be up
+    throw err;
+  }
   const sync: EngineSync = {
     snapshot: (file) => engine.snapshot(file),
     takeDiff: (file) => engine.takeDiff(file),
