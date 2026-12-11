@@ -1,16 +1,17 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, open as openFile, rename, mkdir, unlink } from "node:fs/promises";
 import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { Patch, type DiagramSpec, type Issue, type MeasuredScene, type PatchResult } from "@diagent/spec";
 import * as lint from "@diagent/lint";
-import type { EngineApi } from "./engine-api.ts";
+import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
 import { bridgeScriptPath } from "../../../packages/bridge/src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const syncScriptPath = join(here, "engine-sync.js");
 const DRAWIO_ROOT = resolve(here, "../../../vendor/drawio/src/main/webapp");
 
 // Offline and local: no cloud storage backends, plugins, service worker or splash.
@@ -65,6 +66,10 @@ export class Engine {
   private pages = new Map<string, Page>();
   private renderPage?: Page;
   private bridgeSource?: string;
+  private syncSource?: string;
+  // Text of each file as last read from or written to disk. A different text on disk means an external change.
+  private disk = new Map<string, string | null>();
+  private reloaded = new Set<string>(); // files reloaded from disk since the last takeDiff
   readonly blockedRequests: string[] = [];
   port: number;
   startupMs = 0;
@@ -107,6 +112,7 @@ export class Engine {
       return route.abort();
     });
     this.bridgeSource = await readFile(bridgeScriptPath, "utf8");
+    this.syncSource = await readFile(syncScriptPath, "utf8");
     this.startupMs = performance.now() - t0;
   }
 
@@ -122,17 +128,58 @@ export class Engine {
       "(() => { const ui = window.__diagentUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
       null, { timeout: 30000 });
     await page.addScriptTag({ content: this.bridgeSource! });
-    const xml = existsSync(file) ? await readFile(file, "utf8") : BLANK;
-    await page.evaluate((x) => (window as any).diagent.loadXml(x), xml.trim() === "" ? BLANK : xml);
+    await page.addScriptTag({ content: this.syncSource! });
+    const text = await this.readDisk(file);
+    await page.evaluate((x) => { (window as any).diagent.loadXml(x); (window as any).diagentSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
+    this.disk.set(file, text);
     this.pages.set(file, page);
   }
 
-  async applyPatch(patch: Parameters<typeof Patch.parse>[0]): Promise<PatchResult> {
+  private async readDisk(file: string): Promise<string | null> {
+    return readFile(file, "utf8").catch(() => null);
+  }
+
+  /** Reloads the engine page when the file on disk is not what the engine last read or wrote. Returns true when it reloaded.
+   *  Throws (and keeps the engine content) when the new content is not a drawio file. */
+  async reloadIfChanged(file: string): Promise<boolean> {
+    const page = this.pages.get(file);
+    if (!page) return false;
+    const text = await this.readDisk(file);
+    if (text === null || text === this.disk.get(file)) return false;
+    await page.evaluate((x) => (window as any).diagentSync.load(x), text.trim() === "" ? BLANK : text);
+    this.disk.set(file, text);
+    this.reloaded.add(file);
+    return true;
+  }
+
+  /** Diff of the engine page since the last call (null = none). Call after every mutation. */
+  async takeDiff(file: string): Promise<{ diff: unknown; hash: string; reloaded: boolean; error?: string | null }> {
+    const p = await this.pageFor(file);
+    const r = await p.evaluate(() => (window as any).diagentSync.take());
+    const reloaded = this.reloaded.delete(file);
+    return { ...r, reloaded };
+  }
+
+  /** Applies a diff produced by a tab. Returns the engine's resulting diff (engine wins same-property conflicts). */
+  async applyPagesDiff(file: string, diff: unknown): Promise<{ diff: unknown; hash: string; reloaded: boolean; error?: string | null }> {
+    const p = await this.pageFor(file);
+    const r = await p.evaluate((d) => (window as any).diagentSync.applyDiff(d), diff);
+    return { ...r, reloaded: this.reloaded.delete(file) };
+  }
+
+  /** Current file content as XML plus the page hash (the tab's full resync). */
+  async snapshot(file: string): Promise<{ xml: string; hash: string }> {
+    const p = await this.pageFor(file);
+    return p.evaluate(() => (window as any).diagentSync.snapshot());
+  }
+
+  async applyPatch(patch: Parameters<typeof Patch.parse>[0], hooks?: PatchHooks): Promise<PatchResult> {
     const parsed = Patch.safeParse(patch);
     if (!parsed.success) return { ok: false, applied: 0, issues: [], error: parsed.error.message };
     const p = await this.pageFor(parsed.data.file);
     const r: PatchResult = await p.evaluate(([ops, page]) => (window as any).diagent.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null] as const);
     if (!r.ok) return r;
+    await hooks?.afterApply?.(); // before lint, so tabs see the change without waiting for the lint
     // ok means the patch applied; lint errors are reported in issues, they do not fail it.
     return { ...r, issues: [...r.issues, ...(await this.lint(parsed.data.file, parsed.data.page))] };
   }
@@ -167,12 +214,28 @@ export class Engine {
     return this.renderPage.locator("svg").first().screenshot();
   }
 
-  /** Writes uncompressed XML. */
+  /** Writes uncompressed XML atomically (temp file, fsync, rename). Refuses to overwrite a file that changed on disk
+   *  since the engine last read or wrote it: that change is reloaded (reloadIfChanged), not clobbered. */
   async save(file: string): Promise<void> {
-    const p = await this.pageFor(file);
+    const p = await this.pageFor(file, false);
+    if ((await this.readDisk(file)) !== this.disk.get(file)) throw new Error(`${file} changed on disk, not saved`);
     const xml: string = await p.evaluate(() => (window as any).diagent.exportXml());
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, xml, "utf8");
+    const tmp = `${file}.${process.pid}.tmp`;
+    const fh = await openFile(tmp, "w");
+    try {
+      await fh.writeFile(xml, "utf8");
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    try {
+      await rename(tmp, file);
+    } catch (e) {
+      await unlink(tmp).catch(() => {});
+      throw e;
+    }
+    this.disk.set(file, xml);
   }
 
   /** Runs a function in the engine page of a file (escape hatch for tests and diagnostics). */
@@ -187,6 +250,7 @@ export class Engine {
     server?.closeAllConnections();
     await new Promise<void>((ok) => (server ? server.close(() => ok()) : ok()));
     this.pages.clear();
+    this.disk.clear();
     this.browser = this.context = this.server = this.renderPage = undefined;
   }
 
@@ -196,25 +260,34 @@ export class Engine {
     this.pages.delete(file);
   }
 
-  private async pageFor(file: string): Promise<Page> {
+  private async pageFor(file: string, fresh = true): Promise<Page> {
     if (!this.pages.has(file)) await this.open(file);
+    else if (fresh) await this.reloadIfChanged(file).catch(() => {}); // unparseable external content: keep the engine's
     return this.pages.get(file)!;
   }
 }
 
 /** Adapter used by main.ts. Saves the file after every successful patch (file on disk is the source of truth). */
-export async function createEngine(): Promise<EngineApi & { close(): Promise<void> }> {
-  const engine = new Engine();
+export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi & { close(): Promise<void> }> {
+  const engine = new Engine({ port: 0, ...opts });
   await engine.start();
+  const sync: EngineSync = {
+    snapshot: (file) => engine.snapshot(file),
+    takeDiff: (file) => engine.takeDiff(file),
+    applyDiff: (file, diff) => engine.applyPagesDiff(file, diff),
+    reloadIfChanged: (file) => engine.reloadIfChanged(file),
+    save: (file) => engine.save(file),
+  };
   return {
-    async applyPatch(p) {
-      const r = await engine.applyPatch(p);
+    async applyPatch(p, hooks) {
+      const r = await engine.applyPatch(p, hooks);
       if (r.ok) await engine.save(p.file);
       return r;
     },
     getSpec: (file) => engine.getSpec(file),
     lint: (file) => engine.lint(file),
     screenshot: (file) => engine.screenshot(file),
+    sync,
     close: () => engine.close(),
   };
 }

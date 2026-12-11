@@ -1,10 +1,32 @@
 import type { DiagramSpec, Issue, Patch, PatchResult } from "@diagent/spec";
 
+export interface PatchHooks {
+  // Called once the ops are applied, before lint and save, so tabs can be updated early.
+  afterApply?: () => Promise<void> | void;
+}
+
+export interface DiffResult {
+  diff: unknown; // drawio pages diff, null when nothing changed
+  hash: string; // drawio getHashValueForPages after the change
+  reloaded: boolean; // the page was reloaded from disk meanwhile: send a full resync instead of the diff
+  error?: string | null;
+}
+
+// Tab sync support. Optional on EngineApi: FakeEngine has none.
+export interface EngineSync {
+  snapshot(file: string): Promise<{ xml: string; hash: string }>;
+  takeDiff(file: string): Promise<DiffResult>;
+  applyDiff(file: string, diff: unknown): Promise<DiffResult>;
+  reloadIfChanged(file: string): Promise<boolean>; // throws when the new content is not a drawio file
+  save(file: string): Promise<void>;
+}
+
 export interface EngineApi {
-  applyPatch(p: Patch): Promise<PatchResult>;
+  applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
   getSpec(file: string): Promise<DiagramSpec>;
   lint(file: string): Promise<Issue[]>;
   screenshot(file: string): Promise<Buffer>;
+  sync?: EngineSync;
 }
 
 // 1x1 transparent PNG.

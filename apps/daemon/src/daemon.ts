@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { createServer as createHttp, type IncomingMessage, type Server as HttpServer } from "node:http";
+import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createServer as createNet, type Server as NetServer, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
 import { Patch, type Issue } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
 import { lockPath, runDir, socketPath, tokenPath } from "./paths.ts";
+import { createHub } from "./sync-hub.ts";
+import { EDITOR_QUERY, handleRequest } from "../../web/src/server.ts";
 
 export interface DaemonOptions {
   engine: EngineApi;
@@ -14,6 +17,7 @@ export interface DaemonOptions {
   httpPort?: number; // 0 picks a free port
   idleMs?: number; // shutdown after this long without requests; 0 disables
   onIdle?: () => void; // called after idle shutdown completed
+  agentTtlMs?: number; // an MCP session counts as connected this long after its last call (default 10 min)
 }
 
 export interface Daemon {
@@ -21,11 +25,29 @@ export interface Daemon {
   socketPath: string;
   httpPort: number;
   token: string;
+  openUrl(file: string): string; // one-time URL that sets the session cookie and opens the editor
+  agentOnline(): boolean;
   close(): Promise<void>;
 }
 
 type Rpc = { id?: number | string; method?: string; params?: any };
-type Session = { files: Set<string> };
+
+const OPEN_CODE_TTL_MS = 120_000;
+const RPC_BODY_LIMIT = 8 * 1024 * 1024;
+
+// Canonical key of a diagram file: absolute, .drawio or .dio, symlinks of the parent directory resolved.
+export function canonFile(file: unknown): string {
+  if (typeof file !== "string" || !file) throw new Error("file is required");
+  if (!isAbsolute(file)) throw new Error(`file must be an absolute path: ${file}`);
+  if (!/\.(drawio|dio)$/i.test(file)) throw new Error(`file must end in .drawio or .dio: ${file}`);
+  const abs = resolve(file);
+  try {
+    return join(realpathSync(dirname(abs)), basename(abs));
+  } catch {
+    return abs; // parent directory does not exist yet
+  }
+}
+type Session = { files: Set<string>; lastSeen: number };
 
 function pidAlive(pid: number): boolean {
   try {
@@ -135,12 +157,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
 
   const sessions = new Map<string, Session>();
   const latestIssues = new Map<string, Issue[]>(); // by file
+  const sessionKey = (session: unknown) => (typeof session === "string" && session ? session : "default");
   const touch = (session: unknown, file: string) => {
-    const key = typeof session === "string" && session ? session : "default";
+    const key = sessionKey(session);
     let s = sessions.get(key);
-    if (!s) sessions.set(key, (s = { files: new Set() }));
+    if (!s) sessions.set(key, (s = { files: new Set(), lastSeen: 0 }));
     s.files.add(file);
+    s.lastSeen = Date.now();
+    hub.touchAgent(key);
+    hub.watch(file);
   };
+
+  const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump() });
+  const codes = new Map<string, { file: string; exp: number }>();
+  const cookies = new Set<string>(); // valid session cookie values
 
   let idleTimer: NodeJS.Timeout | undefined;
   let closing = false;
@@ -148,26 +178,40 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     if (!opts.idleMs) return;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
+      if (hub.clients() > 0) return bump(); // an open editor keeps the daemon alive
       void close().then(() => opts.onIdle?.());
     }, opts.idleMs);
   };
 
   const fileOf = (params: any): string => {
-    if (typeof params?.file !== "string" || !params.file) throw new Error("params.file is required");
-    return params.file;
+    return canonFile(params?.file);
   };
+
+  function openUrl(file: unknown): string {
+    const code = randomBytes(16).toString("hex");
+    codes.set(code, { file: canonFile(file), exp: Date.now() + OPEN_CODE_TTL_MS });
+    return `http://127.0.0.1:${httpPort}/open?code=${code}`;
+  }
 
   async function dispatch(method: string, params: any): Promise<unknown> {
     switch (method) {
       case "ping":
         return { pid: process.pid };
       case "patch": {
-        const patch = Patch.parse(params);
+        const parsed = Patch.parse(params);
+        const patch = { ...parsed, file: canonFile(parsed.file) };
         touch(params.session, patch.file);
-        const res = await serial(patch.file, () => engine.applyPatch(patch));
+        const res = await serial(patch.file, () =>
+          hub.applyingPatch(patch.file, () =>
+            engine.applyPatch(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) }),
+          ),
+        );
         latestIssues.set(patch.file, res.issues);
+        if (res.ok) hub.scheduleSettle(patch.file, false);
         return res;
       }
+      case "openUrl":
+        return { url: openUrl(params?.file) };
       case "getSpec": {
         const file = fileOf(params);
         touch(params.session, file);
@@ -200,10 +244,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   async function handle(msg: Rpc): Promise<string> {
     bump();
     try {
+      if (!msg || typeof msg !== "object") throw new Error("request must be a JSON object");
       if (typeof msg.method !== "string") throw new Error("method is required");
       return JSON.stringify({ id: msg.id, result: await dispatch(msg.method, msg.params ?? {}) });
     } catch (e: any) {
-      return JSON.stringify({ id: msg.id, error: { message: e?.message ?? String(e) } });
+      return JSON.stringify({ id: msg?.id, error: { message: e?.message ?? String(e) } });
     }
   }
 
@@ -229,7 +274,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
           c.write(JSON.stringify({ error: { message: "invalid JSON" } }) + "\n");
           continue;
         }
-        void handle(msg).then((out) => c.writable && c.write(out + "\n"));
+        void handle(msg).then((out) => c.writable && c.write(out + "\n")).catch(() => {});
       }
     });
   });
@@ -248,33 +293,85 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   }
   chmodSync(sock, 0o600);
 
-  // HTTP + WebSocket on loopback: bearer token plus Origin check.
+  // HTTP + WebSocket on loopback. The editor's static files are public (they hold no data); the API and every
+  // WebSocket need the bearer token (non-browser clients) or the session cookie set by /open (browser tab), and a
+  // same-origin Origin. The Host header must be our own address (DNS rebinding).
   let httpPort = 0;
   const tokenBuf = Buffer.from(token);
+  const cookieName = () => `diagent_${httpPort}`; // cookies ignore ports: keep ours apart from other local servers
+  const ownHost = (h: string | undefined) => h === `127.0.0.1:${httpPort}` || h === `localhost:${httpPort}`;
+  const ownOrigin = (o: string) => o === `http://127.0.0.1:${httpPort}` || o === `http://localhost:${httpPort}`;
+  const cookieValue = (req: IncomingMessage): string => {
+    for (const part of (req.headers.cookie ?? "").split(";")) {
+      const [k, ...v] = part.trim().split("=");
+      if (k === cookieName()) return v.join("=");
+    }
+    return "";
+  };
   const authorized = (req: IncomingMessage): number => {
     const origin = req.headers.origin;
-    if (origin !== undefined && origin !== `http://127.0.0.1:${httpPort}` && origin !== `http://localhost:${httpPort}`) return 403;
+    if (!ownHost(req.headers.host) || (origin !== undefined && !ownOrigin(origin))) return 403;
     const url = new URL(req.url ?? "/", "http://x");
     const given = req.headers.authorization?.replace(/^Bearer /, "") ?? url.searchParams.get("token") ?? "";
     const g = Buffer.from(given);
-    return g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf) ? 200 : 401;
+    if (g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf)) return 200;
+    return origin !== undefined && cookies.has(cookieValue(req)) ? 200 : 401;
   };
+  const isApi = (path: string) => path === "/health" || path === "/rpc" || path === "/sync";
+
+  function handleOpen(req: IncomingMessage, res: ServerResponse) {
+    const code = new URL(req.url ?? "/", "http://x").searchParams.get("code") ?? "";
+    const entry = codes.get(code);
+    codes.delete(code); // one use, valid or expired
+    if (!entry || entry.exp < Date.now()) {
+      res.writeHead(403, { "content-type": "text/plain" }).end("This open link was already used or has expired. Ask for a new one.");
+      return;
+    }
+    const sid = randomBytes(24).toString("hex");
+    cookies.add(sid);
+    res.writeHead(302, {
+      "set-cookie": `${cookieName()}=${sid}; HttpOnly; SameSite=Strict; Path=/`,
+      location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  }
+
   const httpServer: HttpServer = createHttp((req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (!ownHost(req.headers.host)) {
+      res.writeHead(403).end();
+      return;
+    }
+    if (path === "/open" && req.method === "GET") return handleOpen(req, res);
+    if (!isApi(path)) {
+      bump();
+      void handleRequest(req, res);
+      return;
+    }
     const status = authorized(req);
     if (status !== 200) {
       res.writeHead(status).end();
       return;
     }
     bump();
-    if (req.method === "GET" && req.url?.startsWith("/health")) {
+    if (req.method === "GET" && path === "/health") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ pid: process.pid }));
       return;
     }
-    if (req.method === "POST" && req.url?.startsWith("/rpc")) {
+    if (req.method === "POST" && path === "/rpc") {
       let body = "";
+      let size = 0;
       req.setEncoding("utf8");
-      req.on("data", (c: string) => (body += c));
+      req.on("data", (c: string) => {
+        size += c.length;
+        if (size > RPC_BODY_LIMIT) {
+          res.writeHead(413).end();
+          req.destroy();
+        } else body += c;
+      });
       req.on("end", () => {
+        if (size > RPC_BODY_LIMIT) return;
         let msg: Rpc;
         try {
           msg = JSON.parse(body);
@@ -282,21 +379,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
           res.writeHead(400).end();
           return;
         }
-        void handle(msg).then((out) => res.writeHead(200, { "content-type": "application/json" }).end(out));
+        void handle(msg)
+          .then((out) => res.writeHead(200, { "content-type": "application/json" }).end(out))
+          .catch(() => res.writeHead(500).end());
       });
       return;
     }
     res.writeHead(404).end();
   });
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: RPC_BODY_LIMIT });
   httpServer.on("upgrade", (req, socket, head) => {
-    const status = authorized(req);
-    if (status !== 200) {
-      socket.write(`HTTP/1.1 ${status} ${status === 401 ? "Unauthorized" : "Forbidden"}\r\nConnection: close\r\n\r\n`);
+    const reject = (status: number) => {
+      socket.write(`HTTP/1.1 ${status} ${status === 401 ? "Unauthorized" : status === 403 ? "Forbidden" : "Bad Request"}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
-      return;
+    };
+    const url = new URL(req.url ?? "/", "http://x");
+    const status = authorized(req);
+    if (status !== 200) return reject(status);
+    let file: string | undefined;
+    if (url.pathname === "/sync") {
+      try {
+        if (!hub.enabled) throw new Error("no sync");
+        file = canonFile(url.searchParams.get("file"));
+      } catch {
+        return reject(400);
+      }
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      if (file !== undefined) return hub.attach(ws, file);
       ws.on("message", (data) => {
         let msg: Rpc;
         try {
@@ -304,7 +414,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         } catch {
           return;
         }
-        void handle(msg).then((out) => ws.send(out));
+        void handle(msg).then((out) => ws.send(out)).catch(() => {});
       });
     });
   });
@@ -313,6 +423,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     httpServer.listen(opts.httpPort ?? 4806, "127.0.0.1", res);
   }).catch(async (e) => {
     netServer.close();
+    hub.close();
     for (const f of [sock, lock]) try { unlinkSync(f); } catch {}
     throw e;
   });
@@ -323,6 +434,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     closing = true;
     clearTimeout(idleTimer);
     for (const c of sockets) c.destroy();
+    hub.close();
     for (const ws of wss.clients) ws.terminate();
     httpServer.closeAllConnections();
     await Promise.all([
@@ -333,5 +445,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   }
 
   bump();
-  return { pid: process.pid, socketPath: sock, httpPort, token, close };
+  return {
+    pid: process.pid,
+    socketPath: sock,
+    httpPort,
+    token,
+    openUrl,
+    agentOnline: hub.agentOnline,
+    close,
+  };
 }
