@@ -1,0 +1,41 @@
+
+ RUN  v5.1.2 /Users/qtphoang/Dev/Works/Indie/diagent/apps/daemon
+
+ ✓ test/header.test.ts > header: file name, save state, notes badge > shows the real file name, the full path on hover, and Saved when idle 3002ms
+ ✓ test/header.test.ts > header: file name, save state, notes badge > save state: Saving then Saved after an edit, Changed on disk after an external rewrite 8930ms
+ ✓ test/header.test.ts > header: file name, save state, notes badge > notes badge counts agent notes, the panel lists them newest first as plain text, a click selects the cells 2372ms
+ ✓ test/header.test.ts > header: offline > shows Offline when the daemon goes away 1739ms
+ ✓ test/header.test.ts > header: agent pill > offline grey, connected green and pulsing while a patch applies, offline again after the window 5463ms
+ ✓ test/live.test.ts > live sync > MCP patch appears in an open tab within 1 s, as one undo step 1827ms
+ ✓ test/live.test.ts > live sync > tab edit (move + relabel with real mouse and keyboard) reaches the engine and the file 1496ms
+ ✓ test/live.test.ts > live sync > two tabs converge, also on a concurrent same-property edit (engine wins), hashes equal 1868ms
+ ✓ test/live.test.ts > live sync > external file rewrite reloads all tabs 1826ms
+ ✓ test/live.test.ts > auth > editor without cookie cannot open the sync WebSocket; open code works once only 2045ms
+ ✓ test/live.test.ts > auth > MCP open_in_editor validates input and returns a one-time URL; the CLI shape matches 2ms
+stdout | test/live.test.ts > perf > 500-cell diagram: tab edit round trip
+perf {"cells":500,"n":30,"medianMs":26.9,"p95Ms":134.5,"maxMs":276.9}
+
+ ✓ test/live.test.ts > perf > 500-cell diagram: tab edit round trip 3605ms
+ ✓ test/engine.test.ts > Engine > round trip: apply, save, reopen gives the same spec; file is uncompressed XML 1390ms
+ ✓ test/engine.test.ts > Engine > opens a hand written .drawio file 470ms
+ ✓ test/engine.test.ts > Engine > screenshot returns a PNG and nothing left the machine 541ms
+ ✓ test/engine.test.ts > Engine > rejects an invalid patch without throwing 1ms
+ ✓ test/transport.test.ts > files and modes > socket and token are 0600 37ms
+ ✓ test/transport.test.ts > files and modes > a second daemon on the same home does not start 37ms
+ ✓ test/transport.test.ts > stale lock recovery > restarts after kill -9 of the daemon process 743ms
+ ✓ test/transport.test.ts > reused pid > takes over a lock naming a live unrelated process with another start time 71ms
+ ✓ test/transport.test.ts > simultaneous start on a stale lock > exactly one of six daemons survives 427ms
+ ✓ test/transport.test.ts > per-file serial queue > same file applies in order, different files overlap 111ms
+ ✓ test/transport.test.ts > session.status > reports touched files per session 17ms
+ ✓ test/transport.test.ts > session.status > rejects invalid patches 14ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > no token -> 401 27ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > foreign Origin -> 403, even with a valid token 15ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > valid token and own Origin -> 200, rpc works 18ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > WebSocket: rejected without token or with foreign Origin, works otherwise 17ms
+ ✓ test/transport.test.ts > idle shutdown > closes and removes socket and lock after idleMs 165ms
+
+ Test Files  4 passed (4)
+      Tests  29 passed (29)
+   Start at  00:59:34
+   Duration  42.12s (tests 97%, import 2%)
+
