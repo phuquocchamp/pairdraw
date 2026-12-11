@@ -480,72 +480,6 @@
     return { file: '', pages: pages };
   }
 
-
-  // ---- measure: absolute geometry from the rendered view state, input of the L1 lint rules ----
-  function toHex(c) {
-    if (c == null) return undefined;
-    c = String(c).trim().toLowerCase();
-    if (c === '' || c === 'none' || c === 'default' || c === 'inherit') return undefined;
-    var m = /^#([0-9a-f]{3})$/.exec(c);
-    if (m) return '#' + m[1].split('').map(function (x) { return x + x; }).join('');
-    m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(c);
-    if (m) return '#' + m[1];
-    var el = document.createElement('span');
-    el.style.color = c;
-    if (!el.style.color) return undefined;
-    document.body.appendChild(el);
-    var rgb = /(\d+)[, ]+(\d+)[, ]+(\d+)/.exec(getComputedStyle(el).color);
-    document.body.removeChild(el);
-    if (!rgb) return undefined;
-    return '#' + [1, 2, 3].map(function (i) { return ('0' + Number(rgb[i]).toString(16)).slice(-2); }).join('');
-  }
-
-  // Like applyOps, measures the first page unless pageId names another; the tab selection is restored.
-  function measure(pageId) {
-    return withPage(pageId, measureCurrent);
-  }
-
-  function measureCurrent() {
-    var u = getUi(), g = graph();
-    var m = g.getModel(), view = g.view;
-    view.validate();
-    var s = view.scale, tx = view.translate.x, ty = view.translate.y;
-    var px = function (v) { return v / s - tx; }, py = function (v) { return v / s - ty; };
-    var rect = function (r) { return { x: px(r.x), y: py(r.y), w: r.width / s, h: r.height / s }; };
-    var cells = [];
-    (function walk(parent) {
-      for (var i = 0, n = m.getChildCount(parent); i < n; i++) {
-        var c = m.getChildAt(parent, i), st = view.getState(c);
-        walk(c);
-        if (st == null || !(m.isVertex(c) || m.isEdge(c))) continue;
-        var par = m.getParent(c), label = decodeLabel(c);
-        var fs = st.style[mxConstants.STYLE_FONTSIZE];
-        var item = { id: c.id, parent: par != null ? par.id : '1', label: label,
-          fontSize: fs != null ? Number(fs) : DEFAULT_FONT_SIZE };
-        if (label && st.text != null && st.text.boundingBox != null) item.labelBounds = rect(st.text.boundingBox);
-        if (m.isVertex(c)) {
-          var p = parseStyle(c.getStyle());
-          item.kind = 'vertex';
-          item.container = p.order[0] === 'group' || p.order[0] === 'swimlane' || p.map.container === '1';
-          item.shape = p.map.shape || p.order[0] || 'rect';
-          item.bounds = rect(st);
-          var fc = toHex(st.style[mxConstants.STYLE_FONTCOLOR]), fill = toHex(st.style[mxConstants.STYLE_FILLCOLOR]);
-          if (fc) item.fontColor = fc;
-          if (fill) item.fillColor = fill;
-          item.pinned = isPinned(c);
-        } else {
-          item.kind = 'edge';
-          item.source = c.source ? c.source.id : null;
-          item.target = c.target ? c.target.id : null;
-          item.points = (st.absolutePoints || []).filter(Boolean).map(function (pt) { return { x: px(pt.x), y: py(pt.y) }; });
-        }
-        cells.push(item);
-      }
-    })(m.getRoot());
-    var cur = u.currentPage;
-    return { page: cur != null ? cur.getId() : 'page-1', gridSize: g.gridSize, cells: cells };
-  }
-
   function getSelection() {
     return graph().getSelectionCells().map(function (c) { return c.id; });
   }
@@ -573,7 +507,7 @@
   function undo() { getUi().editor.undoManager.undo(); }
 
   window.diagent = {
-    applyOps: applyOps, measure: measure, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
+    applyOps: applyOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
     exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo
   };
 })();

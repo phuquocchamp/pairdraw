@@ -39,7 +39,5 @@ const img = shot.content.find((x: any) => x.type === "image");
 writeFileSync(join(import.meta.dirname, "01-mcp-real-engine.png"), Buffer.from(img.data, "base64"));
 console.log("screenshot:", img.mimeType, Buffer.from(img.data, "base64").length, "bytes");
 console.log("file on disk has cache label:", readFileSync(file, "utf8").includes("Redis cache"));
-console.log("\n$ node packages/lint/src/cli.ts arch.drawio");
-try { console.log(execFileSync(process.execPath, [join(import.meta.dirname, "../../packages/lint/src/cli.ts"), file], { encoding: "utf8" }).trim(), "\nexit=0"); } catch (e: any) { console.log(e.stdout, `exit=${e.status}`); }
 await c.close();
 try { for (const p of execFileSync("pgrep", ["-f", `home=${home}`], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(p), "SIGTERM"); } catch {}

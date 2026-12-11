@@ -200,6 +200,8 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !panel.hidden) togglePanel(false);
     });
+    // Cmd/Ctrl+Shift+L (keys.js diagentNotes) toggles the notes panel.
+    window.addEventListener('diagent:notes', function () { togglePanel(panel.hidden); });
     S.on('notes', renderBadge);
     renderBadge();
   });

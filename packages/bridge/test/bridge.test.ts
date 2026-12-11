@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LayoutAlgorithm, MeasuredScene } from "@diagent/spec";
+import { LayoutAlgorithm } from "@diagent/spec";
 import { Engine } from "../../../apps/daemon/src/engine.ts";
 
 let engine: Engine;
@@ -176,47 +176,6 @@ describe("bridge in real drawio", () => {
     const long = await g("t"), short = await g("t2");
     expect(long.w).toBeGreaterThan(short.w);
     expect(short.w).toBeGreaterThanOrEqual(40);
-  });
-
-  it("measure returns absolute bounds, edge polylines, label boxes and colors for known geometry", async () => {
-    const file = newFile();
-    await engine.applyPatch({ file, ops: [
-      { op: "addNode", id: "a", label: "Alpha", geometry: { x: 100, y: 50, w: 120, h: 60 }, style: { fillColor: "#ff0000", fontColor: "#0f0", fontSize: "16" } },
-      { op: "addNode", id: "b", label: "Beta", geometry: { x: 400, y: 50, w: 120, h: 60 } },
-      { op: "addNode", id: "c", label: "C", geometry: { x: 120, y: 300, w: 80, h: 40 } },
-      { op: "addEdge", id: "e", source: "a", target: "b", label: "link", style: { edgeStyle: "none" } },
-      { op: "addNode", id: "inner", label: "in", geometry: { x: 20, y: 40, w: 40, h: 30 } },
-      { op: "group", id: "g", children: ["inner"], label: "Grp" },
-      { op: "pin", id: "c", pinned: true },
-    ] });
-    const scene = await engine.measure(file);
-    const parsed = MeasuredScene.safeParse(scene);
-    expect(parsed.success, parsed.success ? "" : parsed.error.message).toBe(true);
-    expect(scene.gridSize).toBeGreaterThan(0);
-    const v = (id: string) => scene.cells.find((x) => x.id === id) as any;
-    expect(v("a")).toMatchObject({ kind: "vertex", container: false, pinned: false, label: "Alpha", fontSize: 16, fontColor: "#00ff00", fillColor: "#ff0000", bounds: { x: 100, y: 50, w: 120, h: 60 } });
-    expect(v("c")).toMatchObject({ pinned: true, bounds: { x: 120, y: 300, w: 80, h: 40 } });
-    expect(v("g").container).toBe(true);
-    // group at box - 20 padding, minus the 24 header, inner keeps its absolute position
-    expect(v("inner").bounds).toMatchObject({ x: 20, y: 40, w: 40, h: 30 });
-    expect(v("inner").parent).toBe("g");
-    const lb = v("a").labelBounds;
-    expect(lb.w).toBeGreaterThan(0);
-    expect(lb.x + lb.w / 2).toBeCloseTo(160, 0); // centered in the vertex
-    const e = v("e");
-    expect(e).toMatchObject({ kind: "edge", source: "a", target: "b", label: "link" });
-    expect(e.points.length).toBeGreaterThanOrEqual(2);
-    expect(e.points[0].x).toBeCloseTo(220, 0); // leaves a on its right side
-    expect(e.points.at(-1).x).toBeCloseTo(400, 0); // enters b on its left side
-    expect(e.labelBounds.w).toBeGreaterThan(0);
-  });
-
-  it("measure of a missing page throws; of an empty label has no labelBounds", async () => {
-    const file = newFile();
-    await engine.applyPatch({ file, ops: [{ op: "addNode", id: "a", label: "" }] });
-    const a = (await engine.measure(file)).cells[0] as any;
-    expect(a.labelBounds).toBeUndefined();
-    await expect(engine.measure(file, "nope")).rejects.toThrow(/unknown page/);
   });
 
   it("update does not move a pinned cell and reports a warning", async () => {

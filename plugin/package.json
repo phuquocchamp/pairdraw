@@ -7,7 +7,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@diagent/spec": "workspace:*",
-    "@diagent/lint": "workspace:*"
+    "@diagent/spec": "workspace:*"
   }
 }

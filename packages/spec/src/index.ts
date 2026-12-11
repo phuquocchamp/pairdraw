@@ -1,4 +1,4 @@
-// Shared contract between MCP, daemon, bridge, lint and plugin hooks (plan.md section 2).
+// Shared contract between MCP, daemon, bridge and plugin (plan.md section 2).
 // Other packages import these types and never redefine them.
 import { z } from "zod";
 
@@ -106,7 +106,7 @@ export type DiagramSpec = z.infer<typeof DiagramSpec>;
 
 export const Severity = z.enum(["error", "warning"]);
 export const Issue = z.object({
-  rule: z.string(), // e.g. "L0.duplicate-id", "L1.overlap"
+  rule: z.string(), // "patch.*": how a patch was applied, e.g. "patch.pinned-not-moved"
   severity: Severity,
   ids: z.array(z.string()), // offending cell ids
   message: z.string(),
@@ -115,45 +115,7 @@ export const Issue = z.object({
 });
 export type Issue = z.infer<typeof Issue>;
 
-// Rule ids: "L0.*" structure (packages/lint, no browser), "L1.*" geometry (measured in the engine page),
-// "patch.*" notes about how a patch was applied (e.g. "patch.pinned-not-moved", a warning).
-
-// Absolute geometry measured in the engine page, input of the L1 rules.
-export const Rect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
-export const Point = z.object({ x: z.number(), y: z.number() });
-export const MeasuredVertex = z.object({
-  kind: z.literal("vertex"),
-  id: z.string(),
-  parent: z.string(), // "1" (default layer) when top level
-  container: z.boolean(), // group, swimlane or container: may hold other vertices
-  shape: z.string(), // drawio style "shape" or the base style name ("rect", "ellipse", "text"...)
-  bounds: Rect,
-  label: z.string(), // plain text
-  labelBounds: Rect.optional(), // measured text box; absent when label is empty
-  fontSize: z.number().optional(),
-  fontColor: z.string().optional(), // "#rrggbb"; absent when default
-  fillColor: z.string().optional(), // "#rrggbb"; absent when "none" or default
-  pinned: z.boolean(),
-});
-export const MeasuredEdge = z.object({
-  kind: z.literal("edge"),
-  id: z.string(),
-  parent: z.string(),
-  source: z.string().nullable(),
-  target: z.string().nullable(),
-  points: z.array(Point), // rendered polyline, absolute, from source port to target port
-  label: z.string(),
-  labelBounds: Rect.optional(),
-  fontSize: z.number().optional(),
-});
-export const MeasuredScene = z.object({
-  page: z.string(),
-  gridSize: z.number(),
-  cells: z.array(z.discriminatedUnion("kind", [MeasuredVertex, MeasuredEdge])),
-});
-export type MeasuredScene = z.infer<typeof MeasuredScene>;
-
-// ok: the patch was applied and saved. Lint errors do not make it false: they are in issues.
+// ok: the patch was applied and saved. issues holds the bridge's notes about how it was applied.
 export const PatchResult = z.object({
   ok: z.boolean(),
   applied: z.number().int(),

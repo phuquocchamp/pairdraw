@@ -18,7 +18,7 @@
     { keyCode: 8, alt: true, action: 'diagentReject' },
     { keyCode: 221, action: 'diagentNextChange' }, // ]
     { keyCode: 219, action: 'diagentPrevChange' }, // [
-    { keyCode: 'L', control: true, shift: true, action: 'diagentLint' },
+    { keyCode: 'L', control: true, shift: true, action: 'diagentNotes' },
   ];
 
   // Tool keys: letter and number for each tool, as in Excalidraw.
@@ -213,7 +213,7 @@
 
     // Agent stubs: log and dispatch a CustomEvent for the host to handle
     [['Ask', 'ask'], ['Accept', 'accept'], ['Reject', 'reject'],
-      ['NextChange', 'nextChange'], ['PrevChange', 'prevChange'], ['Lint', 'lint']
+      ['NextChange', 'nextChange'], ['PrevChange', 'prevChange'], ['Notes', 'notes']
     ].forEach(function (a) {
       actions.addAction('diagent' + a[0], function () {
         emit(a[1], { selection: graph.getSelectionCells().map(function (c) { return c.id; }) });

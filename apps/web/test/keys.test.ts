@@ -220,7 +220,7 @@ describe('Excalidraw preset (default)', () => {
     await page.evaluate(() => {
       const w = window as any;
       w.__events = [];
-      for (const n of ['ask', 'accept', 'reject', 'nextChange', 'prevChange', 'lint']) {
+      for (const n of ['ask', 'accept', 'reject', 'nextChange', 'prevChange', 'notes']) {
         window.addEventListener(`diagent:${n}`, (e) => w.__events.push([n, (e as CustomEvent).detail.selection]));
       }
     });
@@ -230,7 +230,7 @@ describe('Excalidraw preset (default)', () => {
     const events = await page.evaluate(() => (window as any).__events);
     expect(events).toEqual([
       ['ask', [c.id]], ['accept', [c.id]], ['reject', [c.id]],
-      ['nextChange', [c.id]], ['prevChange', [c.id]], ['lint', [c.id]],
+      ['nextChange', [c.id]], ['prevChange', [c.id]], ['notes', [c.id]],
     ]);
     // drawio's own handlers (tags dialog, layers dialog, delete) did not run
     expect(await graphEval(page, (_g, ui) => ui.dialog == null)).toBe(true);
@@ -310,7 +310,7 @@ describe('draw.io classic preset (?keys=classic)', () => {
 
   it('has only the agent shortcuts configured', async () => {
     const actions = await page.evaluate(() => (window as any).Editor.keyboardShortcuts.map((k: any) => k.action));
-    expect(actions.sort()).toEqual(['diagentAccept', 'diagentAsk', 'diagentLint', 'diagentNextChange', 'diagentPrevChange', 'diagentReject']);
+    expect(actions.sort()).toEqual(['diagentAccept', 'diagentAsk', 'diagentNextChange', 'diagentNotes', 'diagentPrevChange', 'diagentReject']);
   });
 
   it('keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing', async () => {

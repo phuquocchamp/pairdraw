@@ -5,7 +5,7 @@ import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { Patch, type DiagramSpec, type MeasuredScene, type PatchResult } from "@diagent/spec";
+import { Patch, type DiagramSpec, type PatchResult } from "@diagent/spec";
 import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
 import { bridgeScriptPath } from "../../../packages/bridge/src/index.ts";
 
@@ -177,11 +177,6 @@ export class Engine {
     return r;
   }
 
-  /** Kept only because the bridge tests call it; nothing in the daemon uses it. Remove together with the bridge measure(). */
-  async measure(file: string, pageId?: string): Promise<MeasuredScene> {
-    const p = await this.pageFor(file);
-    return p.evaluate((id) => (window as any).diagent.measure(id), pageId ?? null);
-  }
 
   async getSpec(file: string): Promise<DiagramSpec> {
     const p = await this.pageFor(file);

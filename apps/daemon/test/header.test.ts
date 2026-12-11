@@ -133,6 +133,11 @@ describe("header: file name, save state, notes badge", () => {
     expect(sel).toEqual(["a", "b"]);
     await page.keyboard.press("Escape");
     expect(await page.locator(".dg-panel").isHidden()).toBe(true);
+    // Cmd/Ctrl+Shift+L toggles the same panel
+    await page.keyboard.press("ControlOrMeta+Shift+L");
+    expect(await page.locator(".dg-panel").isVisible()).toBe(true);
+    await page.keyboard.press("ControlOrMeta+Shift+L");
+    expect(await page.locator(".dg-panel").isHidden()).toBe(true);
 
     await mcp.callTool({ name: "clear_notes", arguments: { file } });
     await hasText(badge, "0 notes");

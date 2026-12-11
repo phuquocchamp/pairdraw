@@ -87,7 +87,7 @@ describe("review fixes: untrusted labels", () => {
     const evil = `&lt;img src=&quot;x&quot; onerror=&quot;window.__pwned=1&quot;&gt;Hi&lt;b&gt;there&lt;/b&gt;`;
     await load(file, `<mxfile>${page("p", cell("a", `value="${evil}" style="html=1;" vertex="1" parent="1"`, vgeo(0, 0)))}</mxfile>`);
     const spec = await engine.getSpec(file);
-    await engine.measure(file);
+    await engine.screenshot(file); // renders the label in the render page too
     await new Promise((r) => setTimeout(r, 500)); // an image error event is async
     expect(await engine.evaluate(file, "window.__pwned")).toBeUndefined();
     expect(spec.pages[0].nodes[0].label).toBe("Hithere");
@@ -108,7 +108,7 @@ describe("review fixes: pages", () => {
     expect(spec.pages.map((p) => [p.id, p.nodes.map((x) => x.id).sort()])).toEqual([["p1", ["a", "a2"]], ["p2", ["b", "b2"]]]);
   });
 
-  it("the tab selection is restored after a patch or measure on another page; no undo entry is added", async () => {
+  it("the tab selection is restored after a patch on another page; one undo entry is added", async () => {
     const file = newFile();
     await engine.open(file);
     await load(file, two());
@@ -117,9 +117,6 @@ describe("review fixes: pages", () => {
     await engine.applyPatch({ file, page: "p2", ops: [{ op: "addNode", id: "b2", label: "x" }] });
     expect(await current(file)).toBe("p1");
     expect(await engine.evaluate<number>(file, "diagent.undoDepth()")).toBe(depth + 1);
-    expect((await engine.measure(file, "p2")).page).toBe("p2");
-    expect(await current(file)).toBe("p1");
-    expect((await engine.measure(file)).page).toBe("p1"); // default: first page, like patch
   });
 
   it("a failed patch on another page is rolled back and the selection restored", async () => {
@@ -202,11 +199,12 @@ describe("review fixes: pinned and style guarantees", () => {
       cell("e1", `edge="1" source="a" target="g" parent="1"`, `<mxGeometry relative="1" as="geometry"/>`),
       cell("e2", `edge="1" source="g" target="b" parent="1"`, `<mxGeometry relative="1" as="geometry"/>`),
     ].join(""))}</mxfile>`);
-    const abs = async () => {
-      const s = await engine.measure(file);
-      const g = (id: string) => (s.cells.find((c) => c.id === id) as { bounds: { x: number; y: number } }).bounds;
-      return { g: g("g"), pc: g("pc") };
-    };
+    // Absolute model coordinates from the rendered view state of the first page.
+    const abs = () => engine.evaluate<{ g: { x: number; y: number }; pc: { x: number; y: number } }>(file, `(() => {
+      const g = __diagentUi.editor.graph, v = g.view;
+      const at = (id) => { const s = v.getState(g.model.getCell(id)); return { x: Math.round(s.x / v.scale - v.translate.x), y: Math.round(s.y / v.scale - v.translate.y) }; };
+      return { g: at("g"), pc: at("pc") };
+    })()`);
     const before = await abs();
     const r = await engine.applyPatch({ file, ops: [{ op: "layout", algorithm: "verticalflow" }] });
     expect(r.ok).toBe(true);

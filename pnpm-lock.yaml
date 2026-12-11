@@ -53,9 +53,6 @@ importers:
       '@diagent/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
-      '@diagent/lint':
-        specifier: workspace:*
-        version: link:../../packages/lint
       '@diagent/spec':
         specifier: workspace:*
         version: link:../../packages/spec
@@ -67,12 +64,6 @@ importers:
         version: link:../../packages/spec
 
   packages/bridge:
-    dependencies:
-      '@diagent/spec':
-        specifier: workspace:*
-        version: link:../spec
-
-  packages/lint:
     dependencies:
       '@diagent/spec':
         specifier: workspace:*
@@ -92,9 +83,6 @@ importers:
 
   plugin:
     dependencies:
-      '@diagent/lint':
-        specifier: workspace:*
-        version: link:../packages/lint
       '@diagent/spec':
         specifier: workspace:*
         version: link:../packages/spec

@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@diagent/spec": "workspace:*",
-    "@diagent/bridge": "workspace:*",
-    "@diagent/lint": "workspace:*"
+    "@diagent/bridge": "workspace:*"
   }
 }
