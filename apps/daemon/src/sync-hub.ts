@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { unwatchFile, watchFile } from "node:fs";
 import type { WebSocket } from "ws";
+import { createActivity, diffSummary } from "./activity.ts";
 import type { DiffResult, EngineApi } from "./engine-api.ts";
 
 // Live sync between the engine page (the authority) and tab editors.
@@ -11,6 +12,7 @@ import type { DiffResult, EngineApi } from "./engine-api.ts";
 //   daemon -> tab  {t:"full", xml, hash, rev, client, reason, notes, agent, status}
 //                  {t:"diff", diff|null, hash, rev, from, id, source}   engine's resulting diff, "from" = client id
 //                  {t:"notes", notes} {t:"agent", online, applying} {t:"status", state}
+//                  {t:"activity", entry}   an activity entry started or finished (same id: replace); "full" carries the backlog
 // Every change of a file runs in the daemon's per-file queue, so the order is total. A tab diff is applied to the engine
 // page; the diff the engine page then reports (which includes its own winning values on a same-property conflict)
 // goes to every tab, the sender included (it carries id, so the sender treats it as the ack).
@@ -47,6 +49,7 @@ export function createHub(opts: HubOptions) {
   };
   const room = (file: string) => [...(rooms.get(file) ?? [])].filter((c) => c.ready);
   const broadcast = (file: string, msg: object) => room(file).forEach((c) => send(c, msg));
+  const activity = createActivity(broadcast);
 
   const agentOnline = () => {
     const now = Date.now();
@@ -70,7 +73,7 @@ export function createHub(opts: HubOptions) {
 
   async function fullMsg(file: string, c: Client, reason: string) {
     const snap = await sync!.snapshot(file);
-    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], agent: agentMsg(file), status: status.get(file) ?? "saved" };
+    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], activity: activity.backlog(file), agent: agentMsg(file), status: status.get(file) ?? "saved" };
   }
 
   // After any mutation of the engine page (call inside the file's queue): report the engine's diff to the tabs.
@@ -148,12 +151,18 @@ export function createHub(opts: HubOptions) {
       if (!m || typeof m !== "object") return;
       if (m.t === "hello" || m.t === "resync") void hello(m.t);
       else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
+        const d = diffSummary(m.diff);
+        const finish = activity.begin(file, { source: "tab", tool: "edit", summary: d.summary, ids: d.ids });
         void serial(file, async () => {
           const r = await sync!.applyDiff(file, m.diff);
+          finish({ ok: !r.error, error: r.error });
           await publish(file, r, { source: "tab", from: c, id: m.id });
           if (r.error) send(c, await fullMsg(file, c, "error"));
           scheduleSettle(file);
-        }).catch(() => hello("error"));
+        }).catch((e) => {
+          finish({ ok: false, error: e });
+          void hello("error");
+        });
       }
     });
     ws.on("error", () => {});
@@ -184,6 +193,7 @@ export function createHub(opts: HubOptions) {
     enabled: sync !== undefined,
     attach,
     watch,
+    activity,
     afterMutation,
     scheduleSettle,
     addNote,

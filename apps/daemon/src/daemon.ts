@@ -8,6 +8,7 @@ import { WebSocketServer } from "ws";
 import { Patch } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
 import { lockPath, runDir, socketPath, tokenPath } from "./paths.ts";
+import { patchSummary } from "./activity.ts";
 import { createHub } from "./sync-hub.ts";
 import { EDITOR_QUERY, handleRequest } from "../../web/src/server.ts";
 
@@ -248,13 +249,45 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     }
   }
 
+  const TOOLS: Record<string, string> = {
+    getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot",
+    addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor",
+  };
+
+  // What the activity log records for a call. Summaries come from the request shape only: no XML, no URL, no image.
+  function describe(method: string, params: any): { summary: string; ids?: unknown } {
+    if (method === "patch") return patchSummary(params);
+    if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
+    if (method === "clearNotes") return { summary: "clear all notes" };
+    if (method === "openUrl") return { summary: "one-time link" };
+    return { summary: "" };
+  }
+
   async function handle(msg: Rpc): Promise<string> {
     bump();
+    let finish: ((r: { ok: boolean; error?: unknown; summary?: string }) => void) | undefined;
     try {
       if (!msg || typeof msg !== "object") throw new Error("request must be a JSON object");
       if (typeof msg.method !== "string") throw new Error("method is required");
-      return JSON.stringify({ id: msg.id, result: await dispatch(msg.method, msg.params ?? {}) });
+      const params = msg.params ?? {};
+      const tool = TOOLS[msg.method];
+      if (tool) {
+        let file: string | undefined;
+        try {
+          file = canonFile(params.file);
+        } catch {} // no file, nothing to log under; dispatch reports the error
+        if (file) finish = hub.activity.begin(file, { source: "mcp", client: params.client, session: params.session, tool, ...describe(msg.method, params) });
+      }
+      const result: any = await dispatch(msg.method, params);
+      if (msg.method === "getSpec") {
+        const pages: any[] = result?.pages ?? [];
+        const n = (k: string) => pages.reduce((t, p) => t + (p?.[k]?.length ?? 0), 0);
+        finish?.({ ok: true, summary: `${n("nodes")} nodes, ${n("edges")} edges` });
+      } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
+      else finish?.({ ok: true });
+      return JSON.stringify({ id: msg.id, result });
     } catch (e: any) {
+      finish?.({ ok: false, error: e });
       return JSON.stringify({ id: msg?.id, error: { message: e?.message ?? String(e) } });
     }
   }

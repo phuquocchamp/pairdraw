@@ -19,7 +19,8 @@ const text = (v: unknown, isError = false) => ({
 
 export function createMcpServer(daemon: DaemonClient, session = process.env.DIAGENT_SESSION ?? process.env.CLAUDE_SESSION_ID): McpServer {
   const server = new McpServer({ name: "diagent", version: "0.0.0" });
-  const call = (method: string, params: object) => daemon.call(method, { ...params, session });
+  // client is the MCP client's own name from initialize; the daemon shows it in the activity log
+  const call = (method: string, params: object) => daemon.call(method, { ...params, session, client: server.server.getClientVersion()?.name });
 
   server.registerTool(
     "get_diagram",
@@ -68,7 +69,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
         "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
       inputSchema: { file: EditorFile },
     },
-    async ({ file }) => text(await daemon.call("openUrl", { file })),
+    async ({ file }) => text(await call("openUrl", { file })),
   );
   return server;
 }
