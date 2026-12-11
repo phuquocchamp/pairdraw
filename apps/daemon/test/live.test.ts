@@ -6,7 +6,7 @@ import type { Browser } from "playwright-core";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMcpServer, DaemonClient } from "../../../packages/mcp/src/index.ts";
-import { cellsOf, center, launch, openTab, startLive, tabHash, tmpDir, until } from "./live-helpers.ts";
+import { EVIDENCE, cellsOf, center, launch, openTab, startLive, tabHash, tmpDir, until } from "./live-helpers.ts";
 
 const PORT = 4820;
 let live: Awaited<ReturnType<typeof startLive>>;
@@ -77,17 +77,22 @@ describe("live sync", () => {
     await page.mouse.down();
     await page.mouse.move(c.x + 100, c.y + 80, { steps: 8 });
     await page.mouse.up();
+    // wait on real state, not time: the move has reached the engine
+    await until(() => engineSpec(file), (s) => (s.pages[0].nodes[0]?.geometry?.x ?? 200) > 250, 10_000);
     await page.keyboard.press("F2");
+    await until(() => page.evaluate(() => (window as any).diagentSync.ui.editor.graph.isEditing()), (v) => v === true, 5000);
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Browser");
     await page.mouse.click(1000, 700);
-    const spec = await until(() => engineSpec(file), (s) => s.pages[0].nodes[0]?.label === "Browser" && s.pages[0].nodes[0].geometry!.x !== 200);
+    const spec = await until(() => engineSpec(file), (s) => s.pages[0].nodes[0]?.label === "Browser" && s.pages[0].nodes[0].geometry!.x !== 200, 10_000);
     const n = spec.pages[0].nodes[0];
     expect(n.label).toBe("Browser");
     expect(n.geometry!.x).toBeGreaterThan(250);
     const onDisk = await until(() => readFileSync(file, "utf8"), (x) => x.includes("Browser"));
     expect(onDisk).toContain('value="Browser"');
-    expect(await tabHash(page)).toBe(await live.engine.sync!.snapshot(file).then((s) => s.hash));
+    const engineHash = () => live.engine.sync!.snapshot(file).then((s) => s.hash);
+    await until(async () => (await tabHash(page)) === (await engineHash()), (v) => v, 5000);
+    expect(await tabHash(page)).toBe(await engineHash());
     // the engine's answer to my own edits must not add undo steps: one drag + one relabel = 2
     expect((await page.evaluate(() => (window as any).diagentSync.undoSize().size)) - undo0).toBe(2);
     expect(await page.evaluate(() => (window as any).diagentSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
@@ -117,6 +122,7 @@ describe("live sync", () => {
     expect(c1.find((c) => c.id === "a")!.value).toBe(label);
     const hs = [await tabHash(t1.page), await tabHash(t2.page), await engineHash()];
     expect(new Set(hs).size).toBe(1);
+    await t1.page.screenshot({ path: join(EVIDENCE, "two-tabs-converged.png") });
     await t1.context.close();
     await t2.context.close();
   });
@@ -191,5 +197,40 @@ describe("auth", () => {
     const ok: any = await mcp.callTool({ name: "open_in_editor", arguments: { file: join(dir, "m.drawio") } });
     const { url } = JSON.parse(ok.content[0].text);
     expect(url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${PORT}/open\\?code=[0-9a-f]{32}$`));
+  });
+});
+
+describe("perf", () => {
+  it("500-cell diagram: tab edit round trip", async () => {
+    const file = join(dir, "big.drawio");
+    let cells = "";
+    for (let i = 0; i < 500; i++) cells += node(`n${i}`, `Node ${i}`, (i % 25) * 160, Math.floor(i / 25) * 100);
+    writeFileSync(file, BASE_XML(cells));
+    const { page, context } = await openTab(browser, live.daemon, file);
+    expect((await cellsOf(page)).length).toBe(500);
+    const samples: number[] = await page.evaluate(async () => {
+      const S = (window as any).diagentSync;
+      const g = S.ui.editor.graph;
+      const out: number[] = [];
+      for (let i = 0; i < 30; i++) {
+        const before = S.stats.applied + S.stats.skipped;
+        const t0 = performance.now();
+        g.model.setValue(g.model.getCell(`n${i * 7}`), `Edited ${i}`);
+        while (S.stats.applied + S.stats.skipped === before) await new Promise((r) => setTimeout(r, 1));
+        out.push(performance.now() - t0);
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return out;
+    });
+    const sorted = [...samples].sort((a, b) => a - b);
+    const result = { cells: 500, n: samples.length, medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(1), p95Ms: +sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1), maxMs: +sorted[sorted.length - 1].toFixed(1) };
+    console.log("perf", JSON.stringify(result));
+    writeFileSync(join(EVIDENCE, "perf.json"), JSON.stringify(result, null, 2));
+    const engineHash = () => live.engine.sync!.snapshot(file).then((s) => s.hash);
+    await until(async () => (await tabHash(page)) === (await engineHash()), (v) => v, 5000);
+    expect(await tabHash(page)).toBe(await engineHash());
+    await until(() => engineSpec(file), (s) => s.pages[0].nodes.find((n) => n.id === "n203")?.label === "Edited 29", 5000);
+    expect(result.p95Ms).toBeLessThan(1000);
+    await context.close();
   });
 });

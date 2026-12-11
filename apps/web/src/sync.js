@@ -38,6 +38,7 @@
     var pending = 0;
     var resyncing = false;
     var diskTimer = null;
+    var diskHold = false; // "Changed on disk" after a reload is shown for a moment, whatever else arrives
 
     S.ui = ui;
     S.hash = function () { return ui.getHashValueForPages(ui.pages); };
@@ -129,9 +130,11 @@
       S.emit('issues', S.issues);
       S.emit('agent', S.agent);
       clearTimeout(diskTimer);
+      diskHold = false;
       if (msg.reason === 'external') {
         setStatus('changed-on-disk');
-        diskTimer = setTimeout(function () { if (S.status === 'changed-on-disk') setStatus('saved'); }, 3000);
+        diskHold = true;
+        diskTimer = setTimeout(function () { diskHold = false; if (S.status === 'changed-on-disk') setStatus('saved'); }, 3000);
       } else {
         setStatus(msg.status || 'saved');
       }
@@ -146,8 +149,9 @@
       else if (msg.t === 'issues') { S.issues = msg.issues; S.emit('issues', S.issues); }
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {
-        if (msg.state === 'saved' && pending > 0) return; // still waiting for the engine's answer to my edit
+        if (msg.state === 'saved' && (pending > 0 || diskHold)) return; // waiting for the engine's answer, or showing a reload
         clearTimeout(diskTimer);
+        diskHold = false;
         setStatus(msg.state);
       }
     }

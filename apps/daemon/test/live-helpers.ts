@@ -1,9 +1,13 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { startDaemon, type Daemon } from "../src/daemon.ts";
 import { createEngine } from "../src/engine.ts";
 import type { EngineApi } from "../src/engine-api.ts";
+
+export const EVIDENCE = fileURLToPath(new URL("../../../evidence/F3-live/", import.meta.url));
+mkdirSync(EVIDENCE, { recursive: true });
 
 export const SCRATCH = "/private/tmp/claude-1574288596/s/612464129103/scratchpad/f3";
 mkdirSync(SCRATCH, { recursive: true });
@@ -30,6 +34,7 @@ export async function openTab(browser: Browser, daemon: Daemon, file: string, sc
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
   const page = await context.newPage();
   await page.goto(daemon.openUrl(file));
+  if (scheme === "dark") await page.goto(`${page.url()}&dark=1`); // drawio's own switch; the cookie is already set
   await page.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
   return { context, page };
 }
