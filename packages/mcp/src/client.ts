@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync, readFileSync, mkdirSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
@@ -11,14 +11,43 @@ function runDir(home: string): string {
   return join(home, "run");
 }
 
-function lockedPidAlive(lock: string): boolean {
+function pidAlive(pid: number): boolean {
   try {
-    const pid = Number.parseInt(readFileSync(lock, "utf8"), 10);
-    if (!Number.isFinite(pid)) return false;
     process.kill(pid, 0);
     return true;
   } catch (e: any) {
     return e?.code === "EPERM";
+  }
+}
+
+// Process start time as printed by ps (null when ps is unavailable). A reused pid has a different one.
+function startTime(pid: number): string | null {
+  try {
+    const t = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return t || null;
+  } catch {
+    return null;
+  }
+}
+
+// Lock content is "<pid> <start time>" (same rule as the daemon). A bare pid (older lock) is trusted while the pid is alive.
+export function lockHolderAlive(content: string): boolean {
+  const m = /^(\d+)(?: (.+))?$/.exec(content.trim());
+  if (!m || !pidAlive(Number.parseInt(m[1], 10))) return false;
+  if (m[2] === undefined) return true;
+  const now = startTime(Number.parseInt(m[1], 10));
+  return now === null || now === m[2];
+}
+
+function lockedPidAlive(lock: string): boolean {
+  try {
+    return lockHolderAlive(readFileSync(lock, "utf8"));
+  } catch {
+    return false;
   }
 }
 
@@ -100,8 +129,14 @@ export class DaemonClient {
             const line = buf.slice(0, nl);
             buf = buf.slice(nl + 1);
             if (!line.trim()) continue;
-            const m = JSON.parse(line);
-            const p = this.pending.get(m.id);
+            let m: any;
+            try {
+              m = JSON.parse(line);
+            } catch {
+              console.error("diagent: ignoring a daemon line that is not JSON");
+              continue;
+            }
+            const p = this.pending.get(m?.id);
             if (!p) continue;
             this.pending.delete(m.id);
             m.error ? p.rej(new Error(m.error.message)) : p.res(m.result);
@@ -126,9 +161,20 @@ export class DaemonClient {
   async call<T = any>(method: string, params: unknown): Promise<T> {
     const s = await this.ensure();
     const id = this.nextId++;
+    const ms = Number(process.env.DIAGENT_RPC_TIMEOUT_MS) > 0 ? Number(process.env.DIAGENT_RPC_TIMEOUT_MS) : 60_000;
     return new Promise<T>((res, rej) => {
-      this.pending.set(id, { res, rej });
-      s.write(JSON.stringify({ id, method, params }) + "\n");
+      if (!s.writable) return rej(new Error("daemon connection is not writable"));
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rej(new Error(`daemon call ${method} timed out after ${ms} ms`));
+      }, ms);
+      this.pending.set(id, { res: (v) => (clearTimeout(timer), res(v)), rej: (e) => (clearTimeout(timer), rej(e)) });
+      s.write(JSON.stringify({ id, method, params }) + "\n", (err) => {
+        if (!err) return;
+        clearTimeout(timer);
+        this.pending.delete(id);
+        rej(err);
+      });
     });
   }
 
