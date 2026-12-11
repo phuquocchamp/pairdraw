@@ -8,6 +8,16 @@ export const Id = z.string().min(1).regex(/^[A-Za-z0-9_.:-]+$/);
 // Style key that marks a cell as pinned: layout and agent patches must not move it.
 export const PIN_STYLE_KEY = "diagentPinned";
 
+// Absolute path (POSIX, drive letter or UNC) of a .drawio or .dio file.
+export const DrawioPath = z
+  .string()
+  .refine((p) => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p), "must be an absolute path")
+  .refine((p) => /\.(drawio|dio)$/i.test(p), "must end in .drawio or .dio");
+
+// Style maps end up in a ';' separated 'k=v' string: a ';' or '=' in a key, or a ';' in a value, would smuggle extra keys.
+const StyleKey = z.string().min(1).regex(/^[^;=]+$/, 'style key must not contain ";" or "="');
+const StyleValue = z.string().regex(/^[^;]*$/, 'style value must not contain ";"');
+
 export const Shape = z.enum(["rect", "rounded", "ellipse", "rhombus", "text", "note", "cylinder", "actor", "cloud"]);
 
 export const Geometry = z.object({
@@ -38,7 +48,7 @@ export const PatchOp = z.discriminatedUnion("op", [
     label: z.string().default(""),
     shape: Shape.default("rect"),
     parent: Id.optional(), // group/container id; default layer "1"
-    style: z.record(z.string(), z.string()).optional(), // extra drawio style keys
+    style: z.record(StyleKey, StyleValue).optional(), // extra drawio style keys
     geometry: Geometry.partial().optional(), // omitted: engine places it
   }),
   z.object({
@@ -47,13 +57,13 @@ export const PatchOp = z.discriminatedUnion("op", [
     source: Id,
     target: Id,
     label: z.string().optional(),
-    style: z.record(z.string(), z.string()).optional(),
+    style: z.record(StyleKey, StyleValue).optional(),
   }),
   z.object({
     op: z.literal("update"),
     id: Id,
     label: z.string().optional(),
-    style: z.record(z.string(), z.string().nullable()).optional(), // null removes a key
+    style: z.record(StyleKey, StyleValue.nullable()).optional(), // null removes a key; diagentPinned is owned by the pin op
     geometry: Geometry.partial().optional(),
   }),
   z.object({ op: z.literal("remove"), id: Id }), // also removes connected edges and children
@@ -68,7 +78,7 @@ export const PatchOp = z.discriminatedUnion("op", [
 export type PatchOp = z.infer<typeof PatchOp>;
 
 export const Patch = z.object({
-  file: z.string(), // absolute path of the .drawio file
+  file: DrawioPath, // absolute path of the .drawio/.dio file
   page: z.string().optional(), // page id; default first page
   ops: z.array(PatchOp).min(1),
 });
@@ -90,6 +100,7 @@ export const SpecPage = z.object({
   nodes: z.array(SpecNode),
   edges: z.array(SpecEdge),
 });
+// file is output only: the bridge emits "" and the daemon fills it in, so it is not held to DrawioPath.
 export const DiagramSpec = z.object({ file: z.string(), pages: z.array(SpecPage) });
 export type DiagramSpec = z.infer<typeof DiagramSpec>;
 
