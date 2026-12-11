@@ -157,6 +157,7 @@ diagent/
 | Screenshot có nhãn ID đè lên từng phần tử | Model đọc ảnh có thể chỉ đúng phần tử | P1 |
 | Hàng đợi yêu cầu gửi từ canvas | Người chọn vài phần tử, gõ yêu cầu, agent làm | P1 |
 | Diff phiên bản theo ngữ nghĩa | "Thêm Redis, đổi luồng A→B", khôi phục khi cần | P1 |
+| Ship dưới dạng Claude Code plugin, cài bằng 2 lệnh, có lệnh test cài đặt | Người dùng không cần clone repo hay cài gì thêm ngoài Node và Chrome (mục 9) | P0 |
 
 ## 6. Những chỗ thắng drawio chính thức
 
@@ -202,10 +203,12 @@ Skill ghi rõ những gì **không** phải lỗi: lồng trong boundary (region
 ### Cấu trúc plugin
 
 ```
-diagent-plugin/
+plugin/                       # marketplace ở .claude-plugin/marketplace.json của gốc repo
   .claude-plugin/plugin.json
-  .mcp.json                   # diagent mcp: proxy stdio, tự khởi động daemon nếu chưa chạy
-  bin/diagent                 # CLI: open, render, diff (bin/ có trên PATH của tool Bash)
+  .mcp.json                   # node ${CLAUDE_PLUGIN_ROOT}/server/diagent.mjs mcp: proxy stdio, tự khởi động daemon
+  server/                     # bản build tự chứa: MCP proxy, daemon, bridge, tab editor
+  package.json + lockfile     # playwright-core, Claude Code tự cài khi cài plugin
+  bin/diagent                 # CLI: open, doctor (bin/ có trên PATH của tool Bash)
   skills/
     diagramming/SKILL.md      # quy trình: đọc → lập kế hoạch → patch → tự kiểm tra → sửa → add_note
     diagramming/kinds/        # flowchart.md, sequence.md, er.md, c4.md, aws.md, bpmn.md
@@ -278,18 +281,47 @@ Cách xử lý: làm 2 bộ phím (preset) **"Excalidraw" (mặc định)** và 
 - Benchmark token: cùng bộ prompt, so số token giữa spec gọn + patch và XML đầy đủ.
 - Eval chất lượng agent: cho agent reviewer chấm sơ đồ theo checklist sau lần chạy đầu và sau vòng tự kiểm tra.
 
-**Phân phối (MVP):**
+**Phân phối (MVP, P0): Claude Code plugin qua marketplace của repo**
 
-- npm package `diagent` (daemon + CLI + MCP proxy) và plugin Claude Code cài từ marketplace của repo.
+Plugin cài từ marketplace được copy vào `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`, chỉ thư mục plugin được copy. Vì vậy plugin phải tự chứa đủ, không được trỏ ra `../packages`.
+
+| Phần | Cách làm |
+|---|---|
+| Marketplace | `.claude-plugin/marketplace.json` ở gốc repo, tên `diagent`, một plugin `diagent` với `source: "./plugin"` |
+| Mã chạy | Bước build gộp MCP proxy, daemon, bridge và tab editor thành `plugin/server/` (JS thuần, không cần Node chạy được TypeScript). Bản build được commit để cài thẳng từ GitHub |
+| Thư viện native | `playwright-core` để ngoài bundle, ghim phiên bản chính xác trong `plugin/package.json` + `package-lock.json`: Claude Code tự cài khi cài plugin |
+| drawio webapp (138 MB) | Không đưa vào plugin. Lần chạy đầu daemon tải bản drawio đã ghim phiên bản và kiểm tra sha256, lưu vào `${CLAUDE_PLUGIN_DATA}` (giữ qua các lần update). Biến `DIAGENT_DRAWIO_DIR` cho phép dùng thư mục có sẵn (dev dùng `vendor/drawio`) |
+| Chrome | Dùng Chrome đã cài. Không có thì báo lỗi rõ ràng kèm cách cài |
+| Lệnh cho người dùng | `bin/diagent` (có trên PATH của tool Bash): `open <file>`, `doctor` (kiểm tra Node, Chrome, drawio đã tải, daemon). Thêm skill `/diagent:doctor` |
+
+**Cài đặt (người dùng):**
+
+```
+claude plugin marketplace add <owner>/diagent
+claude plugin install diagent@diagent
+```
+
+Trong session: `/plugin marketplace add <owner>/diagent` rồi `/plugin install diagent@diagent`. Cập nhật: `claude plugin update diagent@diagent`. Gỡ: `claude plugin uninstall diagent@diagent`.
+
+**Kiểm thử bản đóng gói (dev):**
+
+| Lệnh | Kiểm tra gì |
+|---|---|
+| `pnpm build:plugin` | Build lại `plugin/server/`, CI báo lỗi nếu bản commit lệch với bản build |
+| `claude plugin validate . --strict` | Manifest của marketplace và plugin hợp lệ, cảnh báo cũng tính là lỗi |
+| `claude --plugin-dir ./plugin` | Chạy thử plugin trong một session, xem `/mcp` thấy `plugin:diagent:diagent` |
+| `pnpm test:plugin-install` | Cài thật vào một thư mục cấu hình Claude tạm (marketplace add từ thư mục repo, install), rồi chạy MCP từ bản trong cache: tạo sơ đồ, patch, screenshot, mở editor. Bắt lỗi trỏ ra ngoài thư mục plugin |
+| `claude plugin eval plugin` | Eval: agent dùng plugin vẽ vài loại sơ đồ, chấm theo checklist (sau MVP) |
+
 - Hỗ trợ macOS và Linux trước, Windows sau (named pipe).
-- Submodule drawio: cập nhật theo bản phát hành của upstream, ưu tiên bản vá bảo mật.
+- Submodule drawio: cập nhật theo bản phát hành của upstream, ưu tiên bản vá bảo mật. Mỗi lần nâng cấp đổi luôn phiên bản và sha256 đã ghim.
 
 ## 10. Lộ trình
 
 | Giai đoạn | Nội dung | Xong khi |
 |---|---|---|
 | **Prototype** | Mục 11 | Cả 4 rủi ro có kết quả rõ (làm được / cần đổi hướng) |
-| **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), plugin có skill `diagramming` (checklist theo loại sơ đồ) + 2 hook, ghi chú của agent trên header, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, agent tự kiểm tra và báo lại bằng ghi chú |
+| **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), ship dạng plugin qua marketplace của repo (cài bằng 2 lệnh, có `test:plugin-install`), plugin có skill `diagramming` (checklist theo loại sơ đồ) + 2 hook, ghi chú của agent trên header, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, agent tự kiểm tra và báo lại bằng ghi chú |
 | **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | |
 | **v2** | App Electron (bọc URL tab editor), extension cho VS Code, checklist từ cộng đồng, Windows | |
 
