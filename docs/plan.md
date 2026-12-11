@@ -14,7 +14,7 @@
 
 **Trình soạn sơ đồ chạy local, sinh ra cho coding agent:** agent đọc, sửa và tự kiểm tra sơ đồ trên đúng file đang mở, còn người dùng thao tác hoàn toàn bằng bàn phím.
 
-Đối thủ trực tiếp là `jgraph/drawio-mcp`. Bản đó theo mô hình "sinh sơ đồ một lần rồi mở ra", không sửa live, không có lint, và plugin của nó gửi sơ đồ qua server hosted `mcp.draw.io`.
+Đối thủ trực tiếp là `jgraph/drawio-mcp`. Bản đó theo mô hình "sinh sơ đồ một lần rồi mở ra", không sửa live, không có vòng tự kiểm tra, và plugin của nó gửi sơ đồ qua server hosted `mcp.draw.io`.
 
 ## 2. Kiến trúc
 
@@ -22,9 +22,9 @@
 
 ```
 Claude Code ──stdio──> diagent mcp ─┐
-hooks / CLI (diagent lint) ─────────┼──socket──> diagent daemon (Node, 1 process/máy)
+hooks / CLI (diagent open) ─────────┼──socket──> diagent daemon (Node, 1 process/máy)
                                     │              ├─ Engine: Chromium headless chạy drawio + bridge.js
-                                    │              │    (applyOps, lint, layout, export, screenshot)
+                                    │              │    (applyOps, layout, export, screenshot) 
                                     │              ├─ File I/O: .drawio trên đĩa, theo dõi file thay đổi
                                     │              └─ HTTP + WS trên 127.0.0.1 (có token)
 Trình duyệt (tab editor) <──WS─────────────────────┘
@@ -35,7 +35,7 @@ Trình duyệt (tab editor) <──WS──────────────�
   - drawio (Apache-2.0) làm git submodule, ghim phiên bản, **không sửa lõi**. Lý do: `EditorUi.js` khoảng 52.7k dòng, `Graph.js` khoảng 62.6k dòng, build bằng Ant + Closure Compiler, upstream không nhận PR.
   - Chạy trong Chromium headless qua `playwright-core`, ưu tiên Chrome đã cài trên máy (`channel: 'chrome'`), không có thì tải về.
   - Mỗi file đang mở có đúng một engine page chính.
-- **Lớp cầu nối (`bridge.js`):** nạp vào trang drawio, lộ ra API ổn định (`applyOps`, `getSelection`, `lint`, `snapshot`, `export`). Action mới (khoá tool, đổi loại phần tử...) đăng ký lúc runtime qua bridge. MCP không gọi thẳng vào mã nội bộ của drawio.
+- **Lớp cầu nối (`bridge.js`):** nạp vào trang drawio, lộ ra API ổn định (`applyOps`, `getSpec`, `getSelection`, `snapshot`, `export`). Action mới (khoá tool, đổi loại phần tử...) đăng ký lúc runtime qua bridge. MCP không gọi thẳng vào mã nội bộ của drawio.
 - **Daemon:**
   - Là nơi duy nhất ghi dữ liệu. Thay đổi từ agent (MCP) và từ người dùng (tab editor) đều gửi về daemon và được áp dụng lần lượt theo thứ tự.
   - File `.drawio` trên đĩa là nguồn sự thật. Daemon lưu file sau mỗi patch, theo dõi thay đổi từ bên ngoài (git checkout, editor khác) và nạp lại.
@@ -43,9 +43,7 @@ Trình duyệt (tab editor) <──WS──────────────�
   - Nhiều session Claude Code dùng chung một daemon.
 - **MCP (`diagent mcp`):** proxy stdio mỏng. Daemon chưa chạy thì tự khởi động (lockfile + Unix socket / named pipe), đã chạy thì kết nối vào.
 - **Tab editor:** trang drawio đầy đủ phục vụ từ daemon. Là bản sao của engine, đồng bộ hai chiều bằng cơ chế diff/patch theo page mà drawio dùng cho cộng tác realtime (`diffPages`/`patchPages` trong `EditorUi`). Mỗi patch của agent là một bước undo trong tab.
-- **Lint:**
-  - Đầy đủ (L0 đến L2): chạy trong engine page, đo chữ chính xác.
-  - Chế độ nhẹ: Node + jsdom + mxCodec, chỉ L0. Dùng cho CI và hook khi daemon không chạy, không cần Chromium.
+- **Không có lint tự động trong Diagent (quyết định 2026-12-12):** luật cố định về cách vẽ (chồng lấn, edge cắt node...) báo sai với nhiều sơ đồ hợp lệ, ví dụ region/VPC/AZ/subnet lồng nhau hay giao nhau trong AWS. Việc kiểm tra chất lượng chuyển sang plugin Claude Code dưới dạng skill: agent tự chụp ảnh, đọc spec và soi theo checklist của từng loại sơ đồ (mục 7). Bridge vẫn từ chối patch làm hỏng model (ID trùng, xoá cell gốc, edge trỏ sai) và rollback toàn bộ patch lỗi: đó là validate dữ liệu, không phải luật về cách vẽ.
 - **App desktop (v2):** Electron chỉ bọc URL của tab editor, thêm liên kết loại file `.drawio`. Extension VS Code (v2) mở cùng URL trong webview.
 - **Bảo mật:**
   - MCP chạy stdio.
@@ -86,7 +84,7 @@ drawio v32.8 đã bỏ các layout kiểu cũ (`mxHierarchicalLayout`, `mxCompac
 | Patch op | Danh sách thao tác có cấu trúc (thêm, xoá, sửa, nối, gom nhóm, layout lại vùng) theo ID, agent không tính toạ độ |
 | ID ổn định | Quy tắc ánh xạ ID của spec ↔ `mxCell` id, giữ nguyên qua các lần sửa |
 | Pin và "vùng của người dùng" | Lưu trong `.drawio` (style key hoặc custom property) để file tự mang theo |
-| Issue của lint | Mã luật, mức độ (error/warning), ID phần tử, gợi ý sửa |
+| Ghi chú của patch | Cảnh báo của bridge khi áp dụng patch (`patch.pinned-not-moved`, `patch.removed-pinned`): mã, mức độ, ID phần tử |
 
 ## 3. Bố cục repo
 
@@ -103,11 +101,10 @@ diagent/
   packages/
     bridge/                         # bridge.js nạp vào trang drawio
     spec/                           # schema spec, patch op, issue (contract)
-    lint/                           # luật L0 đến L2
     mcp/                            # proxy stdio
-    cli/                            # bin diagent: mcp, lint, render, diff
+    cli/                            # bin diagent: mcp, open, render, diff
   plugin/                           # Claude Code plugin (mục 7)
-  test/fixtures/                    # sơ đồ mẫu cho lint và e2e
+  test/fixtures/                    # sơ đồ mẫu cho e2e
   LICENSE, NOTICE
 ```
 
@@ -126,7 +123,7 @@ diagent/
 | Cấu trúc | Page, layer, tag, khoá phần tử | Giữ + nâng cấp | Agent chỉ được sửa layer/page được phép. Phần tử đã khoá là "của người dùng" |
 | Metadata | Custom properties, placeholder, link, tooltip | Giữ | Agent đọc và ghi được qua MCP |
 | Thư viện shape | 70 bộ sidebar, hơn 10k shape | Giữ + nâng cấp | `search_shapes` có index theo ngữ nghĩa, trả về style chính xác |
-| Style | Chuỗi style, theme, adaptive colors, style rules | Giữ, rút gọn UI | Agent dùng token của theme. Lint kiểm tra độ tương phản và cỡ chữ |
+| Style | Chuỗi style, theme, adaptive colors, style rules | Giữ, rút gọn UI | Agent dùng token của theme. Skill nhắc agent kiểm tra độ tương phản và cỡ chữ |
 | Layout | Từ v32.8 drawio dùng ELK (`ElkLayout`) cho flow, tree, radial, organic, stress. Còn lại: circle, org chart, libavoid | Giữ, là phần lõi | Agent chọn preset có sẵn của drawio (mục 2, "Layout"), engine tự đặt vị trí. Layout lại từng phần, giữ node đã ghim |
 | Sinh sơ đồ từ text | Mermaid, PlantUML, CSV, SQL | Giữ + nâng cấp | Chuyển đổi hai chiều. Lỗi cú pháp trả về kèm số dòng |
 | Import | VSDX, GraphML, Gliffy, Lucid, Miro, EMF | Giữ VSDX/GraphML, tắt phần còn lại | |
@@ -152,7 +149,8 @@ diagent/
 |---|---|---|
 | Live bridge MCP: `get_diagram`, `get_selection`, `patch_diagram`, `screenshot`, `export` | Agent sửa đúng sơ đồ đang mở | P0 |
 | Bản tóm tắt gọn của sơ đồ (spec thay vì XML) | Tiết kiệm token nhiều lần (cần đo) | P0 |
-| Lint engine chạy sau mỗi lần patch | Agent tự sửa lỗi trước khi báo xong | P0 |
+| Skill tự kiểm tra (screenshot + spec + checklist theo loại sơ đồ) | Agent tự sửa lỗi trước khi báo xong, không bị luật cứng chặn nhầm | P0 |
+| Ghi chú của agent trên header editor (`add_note`) | Agent báo cho người dùng đã đổi gì, cần quyết định gì | P0 |
 | Ghim (pin) và vùng "của người dùng" | Không làm hỏng bố cục người dùng đã chỉnh tay | P0 |
 | Xem trước thay đổi của agent (lớp mờ, chấp nhận hoặc từ chối từng phần) | Review sơ đồ giống review code | P1 |
 | Screenshot có nhãn ID đè lên từng phần tử | Model đọc ảnh có thể chỉ đúng phần tử | P1 |
@@ -164,12 +162,12 @@ diagent/
 | Khía cạnh | drawio-mcp chính thức | Diagent |
 |---|---|---|
 | Mô hình làm việc | Sinh một lần rồi mở ra | Đọc, sửa từng phần, tự kiểm tra, lặp lại, trên file đang mở |
-| Kiểm tra đúng sai | Chỉ có "repair pass" cho XML hỏng | Lint 4 tầng + hook bắt buộc chạy + agent reviewer |
+| Kiểm tra đúng sai | Chỉ có "repair pass" cho XML hỏng | Bridge validate từng patch + skill tự kiểm tra theo loại sơ đồ + agent reviewer |
 | Chi phí token | Agent phải viết hoặc đọc XML đầy đủ | Spec gọn + patch nhỏ |
 | Tôn trọng chỉnh sửa của người | Tạo lại thì mất bố cục | Pin, xem trước, chấp nhận hoặc từ chối |
 | Riêng tư | Plugin kèm sẵn server hosted `mcp.draw.io` | Mặc định chạy local |
 | UX bàn phím | Phím của drawio | Bộ phím kiểu Excalidraw + phím dành riêng cho agent |
-| Cộng đồng | Không nhận PR | Nhận PR, đặc biệt các bộ luật lint |
+| Cộng đồng | Không nhận PR | Nhận PR, đặc biệt các checklist theo loại sơ đồ |
 
 **Chỗ không nên cạnh tranh:**
 
@@ -187,17 +185,18 @@ Lõi cần đầu tư sâu: **vòng kiểm tra đúng sai và trải nghiệm s�
 - Plugin không ship được `.claude/rules` hay CLAUDE.md. Luật bắt buộc mọi lúc thì làm bằng hook, kiến thức đọc khi cần thì đưa vào skill.
 - Tên plugin không được bắt đầu bằng `claude-`.
 
-### Lint 4 tầng (nằm trong MCP server)
+### Kiểm tra bằng skill, không bằng lint
 
-| Tầng | Kiểm tra gì |
-|---|---|
-| L0 Cấu trúc | XML hợp lệ, có root cell `0` và `1`, ID không trùng, edge không bị lơ lửng, parent tồn tại |
-| L1 Hình học | Phần tử chồng lấn, edge cắt qua node, chữ tràn khung, nhãn bị đè, số giao cắt, node bị cô lập, lệch grid, độ tương phản |
-| L2 Ngữ nghĩa | **Flowchart:** có đúng 1 điểm bắt đầu, mọi nhánh tới được điểm kết thúc, decision có từ 2 nhánh ra trở lên và có nhãn. **Sequence:** activation cân bằng, có reply sau call đồng bộ. **ER:** FK trỏ tới bảng có tồn tại, cardinality ghi ở cả hai đầu. **C4:** không trộn các level. **Kiến trúc cloud:** mọi thành phần nằm trong một boundary, icon đúng nhà cung cấp, luồng dữ liệu có nhãn. **BPMN:** gateway tách thì phải có gateway gộp |
-| L3 Độ trung thực | Thiếu hoặc bịa thực thể so với yêu cầu của người dùng. Linter không thấy yêu cầu nên tầng này do agent reviewer làm, không phải lint tất định |
-| L4 Kiểm tra bằng mắt | Screenshot + agent reviewer chấm theo rubric |
+Diagent không có lint tự động. Agent tự kiểm tra theo vòng: `patch_diagram` → `screenshot` + `get_diagram` → soi theo checklist → sửa → `add_note` báo người dùng.
 
-L0 đến L2 là lint tất định, chạy trong engine. L3 và L4 là đánh giá của LLM.
+| Lớp | Ai làm | Kiểm tra gì |
+|---|---|---|
+| Dữ liệu | Bridge, mỗi patch | ID trùng, cell gốc/layer, edge trỏ tới node không tồn tại, style key không hợp lệ. Patch lỗi bị rollback toàn bộ |
+| Checklist chung | Skill `diagramming` | Node không đè nhau, edge không cắt qua node không liên quan, nhãn đọc được, khoảng cách và căn lề đều, hướng luồng rõ, không đụng vào cell người dùng đã ghim |
+| Checklist theo loại | `skills/diagramming/kinds/*.md` | **Flowchart:** đúng 1 điểm bắt đầu, mọi nhánh tới điểm kết thúc, decision có từ 2 nhánh có nhãn. **Sequence:** activation cân bằng, có reply sau call đồng bộ. **ER:** FK trỏ tới bảng có tồn tại, cardinality ở cả hai đầu. **C4:** không trộn level. **AWS:** tài nguyên nằm đúng boundary Region > VPC > AZ > subnet, icon đúng, luồng dữ liệu có nhãn. **BPMN:** gateway tách có gateway gộp |
+| Độ trung thực, nhìn tổng thể | Agent `diagram-reviewer` (chỉ đọc) | Thiếu hoặc bịa thực thể so với yêu cầu, chấm theo checklist, trả danh sách việc cần sửa |
+
+Skill ghi rõ những gì **không** phải lỗi: lồng trong boundary (region, VPC, AZ, subnet, swimlane, C4 boundary, group), boundary giao nhau có chủ ý (cột AZ cắt hàng subnet), edge đi xuyên mép boundary.
 
 ### Cấu trúc plugin
 
@@ -205,25 +204,25 @@ L0 đến L2 là lint tất định, chạy trong engine. L3 và L4 là đánh g
 diagent-plugin/
   .claude-plugin/plugin.json
   .mcp.json                   # diagent mcp: proxy stdio, tự khởi động daemon nếu chưa chạy
-  bin/diagent                 # CLI: lint, render, diff (cần xác minh plugin tự thêm bin/ vào PATH)
+  bin/diagent                 # CLI: open, render, diff (bin/ có trên PATH của tool Bash)
   skills/
-    diagramming/SKILL.md      # quy trình: đọc → lập spec → patch → check → screenshot
+    diagramming/SKILL.md      # quy trình: đọc → lập kế hoạch → patch → tự kiểm tra → sửa → add_note
     diagramming/kinds/        # flowchart.md, sequence.md, er.md, c4.md, aws.md, bpmn.md
     review/SKILL.md           # /diagent:review
-  agents/diagram-reviewer.md  # chỉ đọc, dùng screenshot + check, chấm theo rubric
+  agents/diagram-reviewer.md  # chỉ đọc, dùng screenshot + get_diagram, chấm theo checklist
   hooks/hooks.json
 ```
 
-### Hook: phần đóng vai "rules"
+### Hook
+
+Hook không chặn vì chất lượng sơ đồ, chỉ giữ hai việc:
 
 | Hook | Làm gì |
 |---|---|
-| `SessionStart` | Chỉ khi repo có `*.drawio` hoặc `.diagent/`: chèn khoảng 15 dòng luật cốt lõi qua `additionalContext` |
-| `PreToolUse` cho `Write\|Edit` trên file `*.drawio`, và `Bash` có lệnh ghi vào `*.drawio` | Chặn sửa XML thô, hướng agent sang `patch_diagram` (sửa) hoặc `create_diagram` (tạo mới) |
-| `PostToolUse` cho `mcp__plugin_diagent_diagent__.*` | Có lỗi mức error thì trả `decision: block` kèm lý do, chỉ có cảnh báo thì gửi qua `additionalContext` |
-| `Stop` | Hỏi daemon danh sách sơ đồ đã sửa trong session (theo `session_id`). Còn lỗi mức error thì chặn kết thúc. Daemon không chạy thì dùng lint nhẹ (L0). Kiểm tra `stop_hook_active` để không bị lặp vô hạn |
+| `SessionStart` | Chỉ khi repo có `*.drawio` hoặc `.diagent/`: chèn vài dòng nhắc dùng skill `diagramming` và vòng tự kiểm tra |
+| `PreToolUse` cho `Write\|Edit\|MultiEdit\|NotebookEdit` trên `*.drawio`, và `Bash` có lệnh ghi vào `*.drawio` | Chặn sửa XML thô, hướng agent sang `patch_diagram` (tạo file mới cũng bằng `patch_diagram`) |
 
-**Luật riêng cho từng dự án:** file `.diagent/rules.yaml` trong repo (mức độ nghiêm trọng, quy ước đặt tên, bộ luật AWS/C4). File này do linter đọc, không chiếm context của Claude.
+**Quy ước riêng cho từng dự án:** để sau. Nếu cần, đặt trong `.diagent/` dưới dạng tài liệu skill đọc thêm (quy ước đặt tên, bộ icon), không phải luật chặn.
 
 ## 8. Phím tắt: học từ Excalidraw
 
@@ -265,17 +264,17 @@ Cách xử lý: làm 2 bộ phím (preset) **"Excalidraw" (mặc định)** và 
 - `Cmd/Ctrl+K`: hỏi agent về vùng đang chọn.
 - `Alt+Enter` / `Alt+Backspace`: chấp nhận / từ chối thay đổi của agent.
 - `]` / `[`: chuyển qua lại giữa các thay đổi.
-- `Cmd+Shift+L`: chạy lint.
+- `Cmd+Shift+L`: mở danh sách ghi chú của agent.
 
 ## 9. Kiểm thử và phân phối
 
 **Kiểm thử:**
 
-- Bộ sơ đồ mẫu (`test/fixtures/`) cho từng luật lint: mỗi luật có ca đúng và ca sai.
+- Bộ sơ đồ mẫu (`test/fixtures/`) cho bridge: patch hợp lệ, patch lỗi phải rollback.
 - Contract test cho MCP: mỗi tool, mỗi patch op, kết quả so với file `.drawio` mong đợi.
 - E2E: daemon + tab editor bằng Playwright, kiểm tra đồng bộ hai chiều và undo.
 - Benchmark token: cùng bộ prompt, so số token giữa spec gọn + patch và XML đầy đủ.
-- Eval chất lượng agent: tỉ lệ sơ đồ qua lint L0 đến L2 sau lần chạy đầu và sau vòng tự sửa.
+- Eval chất lượng agent: cho agent reviewer chấm sơ đồ theo checklist sau lần chạy đầu và sau vòng tự kiểm tra.
 
 **Phân phối (MVP):**
 
@@ -288,17 +287,17 @@ Cách xử lý: làm 2 bộ phím (preset) **"Excalidraw" (mặc định)** và 
 | Giai đoạn | Nội dung | Xong khi |
 |---|---|---|
 | **Prototype** | Mục 11 | Cả 4 rủi ro có kết quả rõ (làm được / cần đổi hướng) |
-| **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), lint L0 và L1, plugin có skill `diagramming` + bốn hook, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, lint chặn được lỗi L0/L1 |
-| **v1** | Lint L2, agent reviewer (L3), xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | |
-| **v2** | App Electron (bọc URL tab editor), extension cho VS Code, L4, bộ luật lint từ cộng đồng, Windows | |
+| **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), plugin có skill `diagramming` (checklist theo loại sơ đồ) + 2 hook, ghi chú của agent trên header, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, agent tự kiểm tra và báo lại bằng ghi chú |
+| **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | |
+| **v2** | App Electron (bọc URL tab editor), extension cho VS Code, checklist từ cộng đồng, Windows | |
 
 ## 11. Prototype cần làm trước
 
 1. Nạp drawio (submodule, không sửa lõi) vào Chromium headless và chạy được `applyOps` qua bridge.
 2. Đồng bộ engine ↔ tab editor bằng `diffPages`/`patchPages`, mỗi patch của agent là một bước undo trong tab.
 3. Tắt cloud, plugin, PWA chỉ bằng config hoặc `urlParams`. Xác minh `Editor.keyboardShortcuts` đủ để làm preset phím.
-4. Đo độ trễ vòng patch → lint → trả kết quả (hook `PostToolUse` cần nhanh), và thời gian khởi động daemon lần đầu.
-5. Xem model thấy chính xác nội dung gì khi `PostToolUse` trả về `block`.
+4. Đo độ trễ vòng patch → trả kết quả, và thời gian khởi động daemon lần đầu.
+5. Xem model thấy chính xác nội dung gì khi hook trả về `block` (đã đo, xem `evidence/T5-plugin`).
 
 ## 12. Câu hỏi còn mở
 
