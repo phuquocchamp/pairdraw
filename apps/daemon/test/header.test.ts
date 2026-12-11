@@ -36,7 +36,7 @@ async function mcpFor(home: string) {
   return c;
 }
 
-describe("header: file name, save state, lint badge", () => {
+describe("header: file name, save state, notes badge", () => {
   const live: { l?: Awaited<ReturnType<typeof startLive>> } = {};
   beforeAll(async () => {
     live.l = await startLive(4825, {
@@ -93,49 +93,56 @@ describe("header: file name, save state, lint badge", () => {
     await context.close();
   });
 
-  it("lint badge counts equal Engine.lint, the panel lists them and a click selects the cells", async () => {
-    const file = join(dir, "lint.drawio");
+  it("notes badge counts agent notes, the panel lists them newest first as plain text, a click selects the cells", async () => {
+    const l = live.l!;
+    const mcp = await mcpFor(l.home);
+    const file = join(dir, "notes.drawio");
     writeFileSync(file, MESSY);
-    const { page, context } = await openTab(browser, live.l!.daemon, file);
-    const issues = await live.l!.engine.lint(file);
-    const errors = issues.filter((i) => i.severity === "error").length;
-    const warnings = issues.filter((i) => i.severity === "warning").length;
-    expect(errors).toBeGreaterThan(0);
-    expect(warnings).toBeGreaterThan(0);
-    const badge = page.locator(".dg-lint");
-    const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-    await hasText(badge, `${plural(errors, "error")}, ${plural(warnings, "warning")}`);
-    expect(await badge.getAttribute("data-level")).toBe("error");
+    const { page, context } = await openTab(browser, l.daemon, file);
+    const badge = page.locator(".dg-notes");
+    await hasText(badge, "0 notes");
+    expect(await badge.getAttribute("data-count")).toBe("0");
+    const dot = () => page.locator(".dg-notes .dg-dot").evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(await dot()).not.toBe("rgb(43, 212, 143)");
+
+    const hostile = '<img src=x onerror="window.__pwned=1"> overlap of Alpha and Beta';
+    await mcp.callTool({ name: "add_note", arguments: { file, text: "First note" } });
+    await hasText(badge, "1 note");
+    const t0 = Date.now();
+    await mcp.callTool({ name: "add_note", arguments: { file, text: hostile, ids: ["a", "b"], level: "warning" } });
+    await hasText(badge, "2 notes");
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(await dot()).toBe("rgb(43, 212, 143)");
+
+    // a tab opened later gets the notes with its first sync
+    const t2 = await openTab(browser, l.daemon, file);
+    await hasText(t2.page.locator(".dg-notes"), "2 notes");
+    await t2.context.close();
+
     await badge.click();
-    const rows = page.locator(".dg-issue");
-    expect(await rows.count()).toBe(issues.length);
-    await page.screenshot({ path: join(EVIDENCE, "lint-panel.png") });
-    const overlap = page.locator('.dg-issue[data-rule="L1.overlap"]');
-    await overlap.click();
+    const rows = page.locator(".dg-note");
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).locator(".dg-note-text").innerText()).toBe(hostile); // newest first, as text
+    expect(await rows.nth(1).locator(".dg-note-text").innerText()).toBe("First note");
+    expect(await rows.nth(0).locator(".dg-note-time").innerText()).toMatch(/^\d\d:\d\d$/);
+    expect(await page.locator(".dg-panel img").count()).toBe(0);
+    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+    await page.screenshot({ path: join(EVIDENCE, "notes-panel.png") });
+    await rows.nth(0).click();
     const sel: string[] = await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
-    expect(sel).toEqual(issues.find((i) => i.rule === "L1.overlap")!.ids.slice().sort());
+    expect(sel).toEqual(["a", "b"]);
     await page.keyboard.press("Escape");
     expect(await page.locator(".dg-panel").isHidden()).toBe(true);
 
-    // fixing it through the tab updates the badge: no overlap left
-    await page.evaluate(() => {
-      const g = (window as any).diagentSync.ui.editor.graph;
-      const c = g.model.getCell("b");
-      const geo = c.geometry.clone();
-      geo.x = 700;
-      g.model.setGeometry(c, geo);
-    });
-    const after = await until(() => live.l!.engine.lint(file), (i) => !i.some((x) => x.rule === "L1.overlap"), 4000);
-    await hasText(badge, `${plural(after.filter((i) => i.severity === "error").length, "error")}, ${plural(after.filter((i) => i.severity === "warning").length, "warning")}`);
+    await mcp.callTool({ name: "clear_notes", arguments: { file } });
+    await hasText(badge, "0 notes");
+    // only the last 50 are kept
+    for (let i = 0; i < 52; i++) await mcp.callTool({ name: "add_note", arguments: { file, text: `n${i}` } });
+    await hasText(badge, "50 notes");
+    await badge.click();
+    expect(await page.locator(".dg-note").first().locator(".dg-note-text").innerText()).toBe("n51");
+    await mcp.close();
     await context.close();
-
-    // neutral at zero
-    const clean = join(dir, "clean.drawio");
-    writeFileSync(clean, XML(node("a", "A", 40, 40) + node("b", "B", 300, 40) + `<mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>`));
-    const t2 = await openTab(browser, live.l!.daemon, clean);
-    await hasText(t2.page.locator(".dg-lint"), "0 errors, 0 warnings");
-    expect(await t2.page.locator(".dg-lint").getAttribute("data-level")).toBe("neutral");
-    await t2.context.close();
   });
 });
 

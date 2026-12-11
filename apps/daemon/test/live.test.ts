@@ -80,9 +80,11 @@ describe("live sync", () => {
     // wait on real state, not time: the move has reached the engine
     await until(() => engineSpec(file), (s) => (s.pages[0].nodes[0]?.geometry?.x ?? 200) > 250, 10_000);
     await page.keyboard.press("F2");
-    await until(() => page.evaluate(() => (window as any).diagentSync.ui.editor.graph.isEditing()), (v) => v === true, 5000);
+    // the in-place editor exists and has focus before anything is typed
+    await until(() => page.evaluate(() => (window as any).diagentSync.ui.editor.graph.isEditing() && document.activeElement?.classList.contains("mxCellEditor")), (v) => v === true, 5000);
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Browser");
+    await until(() => page.evaluate(() => document.querySelector(".mxCellEditor")?.textContent), (t) => t === "Browser", 5000);
     await page.mouse.click(1000, 700);
     const spec = await until(() => engineSpec(file), (s) => s.pages[0].nodes[0]?.label === "Browser" && s.pages[0].nodes[0].geometry!.x !== 200, 10_000);
     const n = spec.pages[0].nodes[0];
