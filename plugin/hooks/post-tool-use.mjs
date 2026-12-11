@@ -16,7 +16,9 @@ function resultJson(r) {
   }
 }
 
-const issues = resultJson(input.tool_response)?.issues;
+// patch_diagram returns { issues: [...] }, check_diagram returns the bare issue array.
+const result = resultJson(input.tool_response);
+const issues = Array.isArray(result) ? result : result?.issues;
 // Session tracking does not depend on the MCP proxy knowing the Claude session id.
 if (typeof input.tool_input?.file === "string") recordTouch(input, input.tool_input.file, Array.isArray(issues) ? issues : null);
 if (!Array.isArray(issues)) process.exit(0);

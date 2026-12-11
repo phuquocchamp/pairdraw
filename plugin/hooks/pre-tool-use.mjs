@@ -31,6 +31,9 @@ function bashWritesDrawio(command) {
     if (cmd === "tee" && args.some(isDrawio)) return true;
     if (cmd === "sed" && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a)) && args.some(isDrawio)) return true;
     if (cmd === "perl" && args.some((a) => /^-[a-zA-Z]*i/.test(a)) && args.some(isDrawio)) return true;
+    if (cmd === "curl" && args.some((a, i) => /^(-[a-zA-Z]*o|--output)$/.test(a) ? isDrawio(args[i + 1] ?? "") : /^-[a-zA-Z]*o./.test(a) ? isDrawio(a.replace(/^-[a-zA-Z]*?o/, "")) : /^--output=/.test(a) && isDrawio(a.slice(9)))) return true;
+    if (cmd === "wget" && args.some((a, i) => /^(-[a-zA-Z]*O|--output-document)$/.test(a) ? isDrawio(args[i + 1] ?? "") : /^-[a-zA-Z]*O./.test(a) ? isDrawio(a.replace(/^-[a-zA-Z]*?O/, "")) : /^--output-document=/.test(a) && isDrawio(a.slice(18)))) return true;
+    if (["awk", "gawk"].includes(cmd) && args.some((a, i) => (a === "-i" && args[i + 1] === "inplace") || a === "-iinplace" || a === "--include=inplace") && args.some(isDrawio)) return true;
     if (cmd === "truncate" && args.some(isDrawio)) return true;
     if (cmd === "dd" && args.some((a) => a.startsWith("of=") && isDrawio(a.slice(3)))) return true;
     if (["cp", "mv", "install", "rsync"].includes(cmd) && args.length >= 2 && isDrawio(args[args.length - 1])) return true;
@@ -39,7 +42,8 @@ function bashWritesDrawio(command) {
 }
 
 let hit = false;
-if ((tool === "Write" || tool === "Edit") && typeof ti.file_path === "string") hit = isDrawio(ti.file_path);
+if ((tool === "Write" || tool === "Edit" || tool === "MultiEdit") && typeof ti.file_path === "string") hit = isDrawio(ti.file_path);
+else if (tool === "NotebookEdit" && typeof ti.notebook_path === "string") hit = isDrawio(ti.notebook_path);
 else if (tool === "Bash" && typeof ti.command === "string") hit = bashWritesDrawio(ti.command);
 
 if (hit) {
@@ -49,7 +53,7 @@ if (hit) {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason:
-          "Do not edit .drawio XML directly. Use the diagent MCP tools: patch_diagram to change an existing diagram, create_diagram to make a new one.",
+          "Do not edit .drawio XML directly. Use the diagent MCP tools: patch_diagram to change a diagram; on a new path it creates the file.",
       },
     }),
   );

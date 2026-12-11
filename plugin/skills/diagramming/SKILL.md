@@ -7,7 +7,7 @@ description: Create or change draw.io diagrams with the diagent MCP tools. Use w
 
 1. Read: call get_diagram for an existing file. Never open the XML.
 2. Plan: write the spec (nodes with stable ids, edges, labels) before calling a tool. For the diagram kind see `kinds/` (for example `kinds/flowchart.md`).
-3. Patch: create_diagram for a new file, patch_diagram for changes. Use the layout op instead of guessing coordinates.
+3. Patch: patch_diagram for new files (it creates the file) and for changes. Use the layout op instead of guessing coordinates.
 4. Check: read the issues in the result. Fix every error; justify or fix warnings.
 5. Look: take a screenshot and compare it with the request.
 6. Report: list what you drew and any warnings you left.

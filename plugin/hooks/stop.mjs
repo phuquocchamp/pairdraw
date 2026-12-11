@@ -14,10 +14,21 @@ const state = readSession(input);
 const touched = state?.touched ?? [];
 if (!touched.length) process.exit(0);
 
-const TOTAL_MS = 5000;
+// A cold daemon needs a while for its first lint (browser start). DIAGENT_STOP_BUDGET_MS exists for tests.
+const TOTAL_MS = Number(process.env.DIAGENT_STOP_BUDGET_MS) || 20_000;
 const deadline = Date.now() + TOTAL_MS;
+
+// Stop never fails the stop, but it must not pass silently either: systemMessage is shown to the user.
+const unchecked = new Set();
+const done = new Set(); // touched entries whose check finished
+const uncheckedNote = () =>
+  `Diagent could not check these diagrams before stopping (lint unavailable or too slow), so their errors, if any, are unknown:\n${[...unchecked].join("\n")}`;
 // Hard stop: a hung socket or slow lint must never keep Claude from finishing.
-setTimeout(() => process.exit(0), TOTAL_MS).unref();
+setTimeout(() => {
+  for (const f of touched) if (existsSync(resolve(input.cwd || process.cwd(), f)) && !done.has(f)) unchecked.add(resolve(input.cwd || process.cwd(), f));
+  if (unchecked.size) process.stdout.write(JSON.stringify({ systemMessage: uncheckedNote() }));
+  process.exit(0);
+}, TOTAL_MS).unref();
 
 // One connection, newline-delimited JSON-RPC, method "lint" (see apps/daemon/src/daemon.ts).
 function daemonLinter() {
@@ -78,15 +89,24 @@ for (const f of touched) {
   const file = resolve(input.cwd || process.cwd(), f);
   if (!existsSync(file)) continue; // deleted or moved: nothing to check
   let issues = daemon ? await daemon(file) : null;
-  if (!issues) issues = await l0(file).catch(() => []);
+  if (!issues) issues = await l0(file).catch(() => null);
+  if (!issues) {
+    unchecked.add(file);
+    done.add(f);
+    continue;
+  }
+  done.add(f);
   const errors = issues.filter((i) => i.severity === "error");
   if (errors.length) byFile.set(file, errors);
 }
-if (!byFile.size) process.exit(0);
-
 const fmt = (i) => `  - [${i.rule}] ${i.message} (ids: ${(i.ids || []).join(", ") || "none"})${i.hint ? ` Hint: ${i.hint}` : ""}`;
-const reason =
-  `Diagrams touched this session still have errors. Fix them with patch_diagram:\n` +
-  [...byFile].map(([f, errs]) => `${f} (${errs.length} error(s))\n${errs.map(fmt).join("\n")}`).join("\n");
-process.stdout.write(JSON.stringify({ decision: "block", reason }));
+const out = {};
+if (byFile.size) {
+  out.decision = "block";
+  out.reason =
+    `Diagrams touched this session still have errors. Fix them with patch_diagram:\n` +
+    [...byFile].map(([f, errs]) => `${f} (${errs.length} error(s))\n${errs.map(fmt).join("\n")}`).join("\n");
+}
+if (unchecked.size) out.systemMessage = uncheckedNote();
+if (Object.keys(out).length) process.stdout.write(JSON.stringify(out));
 process.exit(0);

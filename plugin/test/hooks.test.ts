@@ -51,7 +51,8 @@ describe("SessionStart", () => {
   it("injects rules when cwd has .diagent/", () => {
     const cwd = tmp();
     mkdirSync(join(cwd, ".diagent"));
-    expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).toContain("create_diagram");
+    expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).toMatch(/patch_diagram.*creates the file/);
+    expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).not.toContain("create_diagram");
   });
   it("is silent in an unrelated dir", () => {
     const cwd = tmp();
@@ -67,7 +68,8 @@ describe("PreToolUse", () => {
     expect(r.code).toBe(0);
     expect(r.out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(r.out.hookSpecificOutput.permissionDecision).toBe("deny");
-    expect(r.out.hookSpecificOutput.permissionDecisionReason).toMatch(/patch_diagram.*create_diagram/);
+    expect(r.out.hookSpecificOutput.permissionDecisionReason).toMatch(/patch_diagram.*creates the file/);
+    expect(r.out.hookSpecificOutput.permissionDecisionReason).not.toContain("create_diagram");
   };
   const pass = (r: ReturnType<typeof run>) => {
     expect(r.code).toBe(0);
@@ -133,6 +135,14 @@ describe("PostToolUse", () => {
     expect(r.out.hookSpecificOutput.hookEventName).toBe("PostToolUse");
     expect(r.out.hookSpecificOutput.additionalContext).toContain("a overlaps b");
   });
+  it("check_diagram returns a bare issue array: errors block and warnings go to context", () => {
+    const r = run("post-tool-use", { ...post([{ type: "text", text: JSON.stringify([errIssue, warnIssue]) }]), tool_name: "mcp__plugin_diagent_diagent__check_diagram" });
+    expect(r.out.decision).toBe("block");
+    expect(r.out.reason).toContain("L0.dangling-edge");
+    const w = run("post-tool-use", post([{ type: "text", text: JSON.stringify([warnIssue]) }]));
+    expect(w.out.hookSpecificOutput.additionalContext).toContain("a overlaps b");
+    expect(run("post-tool-use", post([{ type: "text", text: "[]" }])).raw).toBe("");
+  });
   it("is silent with no issues or unparsable output", () => {
     expect(run("post-tool-use", post(mcpResult([]))).raw).toBe("");
     expect(run("post-tool-use", post("not json")).raw).toBe("");
@@ -168,6 +178,16 @@ describe("session recording (PostToolUse)", () => {
     const st = readState(cwd, "s2");
     expect(st.touched).toEqual([join(cwd, "a.drawio"), join(cwd, "b.drawio")]);
     expect(st.issues.map((i: any) => i.file)).toEqual([join(cwd, "b.drawio")]);
+  });
+  it("records the errors of a bare issue array (check_diagram)", () => {
+    const cwd = tmp();
+    const input = { ...post([{ type: "text", text: JSON.stringify([errIssue, warnIssue]) }]), cwd, session_id: "s4", tool_input: { file: "a.drawio" } };
+    run("post-tool-use", input);
+    const st = readState(cwd, "s4");
+    expect(st.issues).toHaveLength(1);
+    expect(st.issues[0]).toMatchObject({ file: join(cwd, "a.drawio"), rule: "L0.dangling-edge" });
+    run("post-tool-use", { ...input, tool_response: [{ type: "text", text: "[]" }] }); // fixed
+    expect(readState(cwd, "s4").issues).toEqual([]);
   });
   it("records nothing without tool_input.file", () => {
     const cwd = tmp();
@@ -247,19 +267,63 @@ describe("Stop", () => {
       const r = await runAsync("stop", { cwd, session_id: "d2" }, { DIAGENT_HOME: home });
       expect(r.raw).toBe("");
     });
-    it("a socket that accepts but never answers: falls back or exits within the 5 s budget", async () => {
+    it("a daemon that answers late (slower than the old 5 s budget) is still used", async () => {
+      const home = tmp();
+      const cwd = project("valid.drawio");
+      touchedSession(cwd, "late", ["a.drawio"]);
+      mkdirSync(join(home, "run"), { recursive: true });
+      server = createServer((c) => {
+        let buf = "";
+        c.on("data", (d) => {
+          buf += d;
+          if (!buf.includes("\n")) return;
+          const m = JSON.parse(buf.slice(0, buf.indexOf("\n")));
+          setTimeout(() => c.write(JSON.stringify({ id: m.id, result: [{ rule: "L2.slow", severity: "error", ids: [], message: "slow lint" }] }) + "\n"), 5500);
+        });
+      }).listen(join(home, "run", "daemon.sock"));
+      await new Promise<void>((r) => server!.on("listening", () => r()));
+      const r = await runAsync("stop", { cwd, session_id: "late" }, { DIAGENT_HOME: home });
+      expect(r.out.decision).toBe("block");
+      expect(r.out.reason).toContain("L2.slow");
+      expect(r.ms).toBeGreaterThan(5000);
+    }, 20_000);
+    it("a socket that accepts but never answers: falls back or exits within the budget", async () => {
       const home = tmp();
       const cwd = project("dangling-edge.drawio");
       touchedSession(cwd, "d3", ["a.drawio"]);
       mkdirSync(join(home, "run"), { recursive: true });
       server = createServer(() => {}).listen(join(home, "run", "daemon.sock"));
       await new Promise<void>((r) => server!.on("listening", () => r()));
-      const r = await runAsync("stop", { cwd, session_id: "d3" }, { DIAGENT_HOME: home });
-      expect(r.ms).toBeLessThan(6000);
+      const r = await runAsync("stop", { cwd, session_id: "d3" }, { DIAGENT_HOME: home, DIAGENT_STOP_BUDGET_MS: "2000" });
+      expect(r.ms).toBeLessThan(4000);
       expect(r.out.decision).toBe("block"); // L0 fallback caught the error
     }, 10_000);
   });
 
+  it("lint unavailable for a touched file: allows the stop but tells the user (systemMessage), no silent pass", () => {
+    const cwd = tmp();
+    mkdirSync(join(cwd, "a.drawio")); // exists, but cannot be read as a file: L0 fails and there is no daemon
+    touchedSession(cwd, "un", ["a.drawio"]);
+    const r = stop(cwd, "un");
+    expect(r.out.decision).toBeUndefined();
+    expect(r.out.systemMessage).toContain("could not check");
+    expect(r.out.systemMessage).toContain(join(cwd, "a.drawio"));
+  });
+  it("a checked file still blocks while an unchecked one is reported in the same answer", () => {
+    const cwd = project("dangling-edge.drawio");
+    mkdirSync(join(cwd, "b.drawio"));
+    touchedSession(cwd, "mix", ["a.drawio", "b.drawio"]);
+    const r = stop(cwd, "mix");
+    expect(r.out.decision).toBe("block");
+    expect(r.out.reason).toContain("L0.dangling-edge");
+    expect(r.out.systemMessage).toContain(join(cwd, "b.drawio"));
+    expect(r.out.systemMessage).not.toContain(join(cwd, "a.drawio"));
+  });
+  it("the default budget is 20 s and the daemon call gets the budget minus a margin", () => {
+    const src = readFileSync(hook("stop"), "utf8");
+    expect(src).toMatch(/DIAGENT_STOP_BUDGET_MS\) \|\| 20_000/);
+    expect(src).toMatch(/deadline - Date\.now\(\) - 500/);
+  });
   it("stale socket path (file, nobody listening) does not hang and falls back to L0", () => {
     const home = tmp();
     mkdirSync(join(home, "run"), { recursive: true });
@@ -321,5 +385,51 @@ describe("PreToolUse Bash: script and tool writes", () => {
     "echo x >| out.txt",
     "cat a.drawio | head -5",
     "echo a || echo b > out.txt",
+  ])("allows: %s", (c) => expect(verdict(c)).toBe("allow"));
+});
+
+describe("PreToolUse: more tools and commands (G1)", () => {
+  const preV = (input: object) => run("pre-tool-use", input).out?.hookSpecificOutput?.permissionDecision ?? "allow";
+  const verdict = (command: string) => preV({ tool_name: "Bash", tool_input: { command } });
+
+  it("hooks.json matches Write, Edit, MultiEdit, NotebookEdit and Bash", () => {
+    const cfg = JSON.parse(readFileSync(join(__dirname, "..", "hooks", "hooks.json"), "utf8"));
+    const matcher: string = cfg.hooks.PreToolUse[0].matcher;
+    for (const t of ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"]) expect(new RegExp(`^(?:${matcher})$`).test(t), t).toBe(true);
+    expect(new RegExp(`^(?:${matcher})$`).test("Read")).toBe(false);
+  });
+  it("denies MultiEdit and NotebookEdit on .drawio, allows other paths", () => {
+    expect(preV({ tool_name: "MultiEdit", tool_input: { file_path: "/p/a.drawio", edits: [] } })).toBe("deny");
+    expect(preV({ tool_name: "MultiEdit", tool_input: { file_path: "/p/a.ts", edits: [] } })).toBe("allow");
+    expect(preV({ tool_name: "NotebookEdit", tool_input: { notebook_path: "/p/a.drawio", new_source: "x" } })).toBe("deny");
+    expect(preV({ tool_name: "NotebookEdit", tool_input: { notebook_path: "/p/n.ipynb", new_source: "x" } })).toBe("allow");
+  });
+  it.each([
+    "curl -o a.drawio https://x.test/a.xml",
+    "curl -sSo a.drawio https://x.test/a.xml",
+    "curl -oa.drawio https://x.test/a.xml",
+    "curl --output docs/a.drawio https://x.test/a.xml",
+    "curl --output=a.drawio https://x.test/a.xml",
+    "curl -fsSL https://x.test/a.xml -o '/p/a.drawio'",
+    "wget -O a.drawio https://x.test/a.xml",
+    "wget -qO a.drawio https://x.test/a.xml",
+    "wget -Oa.drawio https://x.test/a.xml",
+    "wget --output-document=a.drawio https://x.test/a.xml",
+    "wget --output-document a.drawio https://x.test/a.xml",
+    "awk -i inplace '{gsub(/a/,\"b\")}1' a.drawio",
+    "gawk -i inplace '{print}' a.drawio",
+  ])("denies: %s", (c) => expect(verdict(c)).toBe("deny"));
+  it.each([
+    "curl -o a.xml https://x.test/a.xml",
+    "curl https://x.test/a.drawio",
+    "curl https://x.test/a.xml | grep mxCell",
+    "wget -O a.xml https://x.test/a.xml",
+    "wget -O - https://x.test/a.drawio",
+    "awk '{print}' a.drawio",
+    "awk -i inplace '{print}' notes.txt",
+    "git checkout -- a.drawio",
+    "git checkout HEAD~1 -- docs/a.drawio",
+    "git restore a.drawio",
+    "git restore --source=HEAD~1 a.drawio",
   ])("allows: %s", (c) => expect(verdict(c)).toBe("allow"));
 });

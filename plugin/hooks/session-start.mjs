@@ -10,7 +10,7 @@ if (!hasDrawio && !existsSync(join(cwd, ".diagent"))) process.exit(0);
 const rules = [
   "Diagent rules for .drawio files:",
   "- Never edit .drawio XML directly (Write, Edit, sed, redirection, tee, cp, mv are blocked).",
-  "- Create a diagram with create_diagram; change one with patch_diagram (ops, not XML).",
+  "- Create or change a diagram with patch_diagram (ops, not XML); on a new path it creates the file.",
   "- Read a diagram with get_diagram: you get a compact spec, not XML.",
   "- Give every node a stable, meaningful id; ids are reused as mxCell ids.",
   "- After each patch read the returned issues. Severity error must be fixed before you finish.",
