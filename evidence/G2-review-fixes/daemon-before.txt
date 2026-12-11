@@ -1,0 +1,28 @@
+ ✓ test/engine-g2.test.ts > engine static server > binds 127.0.0.1 on a free port when given port 0 1ms
+ × test/engine-g2.test.ts > engine static server > a malformed URL gets 400 and the server survives 60004ms
+ × test/engine-g2.test.ts > engine static server > a foreign Host header is refused (DNS rebinding) 14ms
+ × test/engine-g2.test.ts > engine static server > only serves files under the webapp root, and only GET or HEAD 5ms
+ × test/engine-g2.test.ts > engine pages > a failed open leaves no page behind 649ms
+ × test/engine-g2.test.ts > engine pages > concurrent screenshots of different files each render their own diagram 1258ms
+ × test/lifecycle.test.ts > single-instance lock comes before the engine > two daemons started at once create only one engine 37ms
+ × test/lifecycle.test.ts > single-instance lock comes before the engine > a factory that throws releases the lock 13ms
+ × test/lifecycle.test.ts > single-instance lock comes before the engine > close closes the engine 11ms
+ ✓ test/lifecycle.test.ts > real daemon process leaves no Chrome behind > SIGTERM 1039ms
+ ✓ test/lifecycle.test.ts > real daemon process leaves no Chrome behind > idle shutdown 4484ms
+ × test/lifecycle.test.ts > real daemon process leaves no Chrome behind > fatal error 20841ms
+ ✓ test/transport.test.ts > files and modes > socket and token are 0600 20ms
+ ✓ test/transport.test.ts > files and modes > a second daemon on the same home does not start 29ms
+ ✓ test/transport.test.ts > stale lock recovery > restarts after kill -9 of the daemon process 628ms
+ ✓ test/transport.test.ts > reused pid > takes over a lock naming a live unrelated process with another start time 74ms
+ ✓ test/transport.test.ts > simultaneous start on a stale lock > exactly one of six daemons survives 427ms
+ ✓ test/transport.test.ts > per-file serial queue > same file applies in order, different files overlap 110ms
+ ✓ test/transport.test.ts > session.status > reports touched files per session 15ms
+ ✓ test/transport.test.ts > session.status > rejects invalid patches 13ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > no token -> 401 22ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > foreign Origin -> 403, even with a valid token 13ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > valid token and own Origin -> 200, rpc works 16ms
+ ✓ test/transport.test.ts > HTTP and WebSocket > WebSocket: rejected without token or with foreign Origin, works otherwise 15ms
+ × test/transport.test.ts > HTTP and WebSocket > the token in the query string is refused (HTTP and WebSocket) 13ms
+ ✓ test/transport.test.ts > idle shutdown > closes and removes socket and lock after idleMs 162ms
+ Test Files  3 failed (3)
+      Tests  10 failed | 16 passed (26)
