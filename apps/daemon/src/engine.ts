@@ -3,15 +3,11 @@ import type { AddressInfo } from "node:net";
 import { readFile, open as openFile, rename, mkdir, unlink } from "node:fs/promises";
 import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { Patch, type DiagramSpec, type PatchResult } from "@diagent/spec";
 import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
-import { bridgeScriptPath } from "../../../packages/bridge/src/index.ts";
+import { assetPath, getWebapp } from "../../web/src/assets.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const syncScriptPath = join(here, "engine-sync.js");
-const DRAWIO_ROOT = resolve(here, "../../../vendor/drawio/src/main/webapp");
 
 // Offline and local: no cloud storage backends, plugins, service worker or splash.
 const URL_PARAMS = "offline=1&local=1&stealth=1&splash=0&plugins=0&gapi=0&od=0&gh=0&gl=0&tr=0&lang=en";
@@ -77,7 +73,7 @@ export class Engine {
   /** Starts the static server and Chromium. Returns once the browser is up. */
   async start(): Promise<void> {
     const t0 = performance.now();
-    const root = resolve(this.opts.webroot ?? DRAWIO_ROOT);
+    const root = resolve(this.opts.webroot ?? getWebapp());
     // Own Host only (DNS rebinding), GET/HEAD only, files under the webapp root only.
     this.server = createServer((req, res) => {
       const host = req.headers.host;
@@ -121,8 +117,8 @@ export class Engine {
       this.blockedRequests.push(url);
       return route.abort();
     });
-    this.bridgeSource = await readFile(bridgeScriptPath, "utf8");
-    this.syncSource = await readFile(syncScriptPath, "utf8");
+    this.bridgeSource = await readFile(assetPath.bridge, "utf8");
+    this.syncSource = await readFile(assetPath.engineSync, "utf8");
     this.startupMs = performance.now() - t0;
   }
 

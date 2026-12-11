@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assetPath, BUNDLED, DEV_WEBAPP, getWebapp } from './assets.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-export const WEBAPP = resolve(here, '../../../vendor/drawio/src/main/webapp');
+export const WEBAPP = DEV_WEBAPP;
 export const PORT = Number(process.env.DIAGENT_WEB_PORT ?? 4803);
 export const HOST = '127.0.0.1';
 
@@ -56,18 +56,16 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
 };
 
-const REPO = resolve(here, '../../..');
-
 // Brand kit is read from assets/brand at runtime (served under /brand/). Other files: url path -> file, content type.
-const ASSETS = join(REPO, 'assets/brand');
+const ASSETS = assetPath.brandDir;
 const BRAND: Record<string, [string, string]> = {
   '/favicon.ico': [join(ASSETS, 'favicon.ico'), MIME['.ico']],
-  '/diagent-brand.css': [join(here, 'brand/brand.css'), MIME['.css']],
-  '/images/manifest.json': [join(here, 'brand/manifest.json'), 'application/manifest+json'],
-  '/diagent-manifest.json': [join(here, 'brand/manifest.json'), 'application/manifest+json'],
-  '/about.html': [join(here, 'brand/about.html'), MIME['.html']],
-  '/NOTICE.txt': [join(REPO, 'NOTICE'), MIME['.txt']],
-  '/licenses/drawio-LICENSE': [join(REPO, 'vendor/drawio/LICENSE'), MIME['.txt']],
+  '/diagent-brand.css': [assetPath.webBrand('brand.css'), MIME['.css']],
+  '/images/manifest.json': [assetPath.webBrand('manifest.json'), 'application/manifest+json'],
+  '/diagent-manifest.json': [assetPath.webBrand('manifest.json'), 'application/manifest+json'],
+  '/about.html': [assetPath.webBrand('about.html'), MIME['.html']],
+  '/NOTICE.txt': [assetPath.notice, MIME['.txt']],
+  '/licenses/drawio-LICENSE': [assetPath.drawioLicense, MIME['.txt']],
 };
 
 // Rewrites the static head and splash of drawio's index.html. Title and metas are replaced, not appended.
@@ -113,26 +111,26 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
           return res.end();
         }
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.html'] });
-        return res.end(brandIndex(await readText(join(WEBAPP, 'index.html'))));
+        return res.end(brandIndex(await readText(join(getWebapp(), 'index.html'))));
       }
 
       // PreConfig.js is drawio's documented hook for window.DRAWIO_CONFIG; append ours.
       if (url.pathname === '/js/PreConfig.js') {
         const body = [
-          await readText(join(WEBAPP, 'js/PreConfig.js')),
-          await readText(join(here, 'diagent-config.js')),
-          await readText(join(here, 'keys.js')),
-          await readText(join(here, 'brand.js')),
-          await readText(join(here, 'sync.js')),
-          await readText(join(here, 'header.js')),
-          await readText(join(here, 'activity.js')),
+          await readText(join(getWebapp(), 'js/PreConfig.js')),
+          await readText(assetPath.webJs('diagent-config.js')),
+          await readText(assetPath.webJs('keys.js')),
+          await readText(assetPath.webJs('brand.js')),
+          await readText(assetPath.webJs('sync.js')),
+          await readText(assetPath.webJs('header.js')),
+          await readText(assetPath.webJs('activity.js')),
         ].join('\n');
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(body);
       }
       if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js') {
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
-        return res.end(await readText(join(here, url.pathname.slice(1))));
+        return res.end(await readText(assetPath.webJs(url.pathname.slice(1))));
       }
 
       const brand = BRAND[url.pathname];
@@ -152,8 +150,9 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
         return res.end(await readFile(f));
       }
 
-      const root = WEBAPP + sep;
-      const file = normalize(join(WEBAPP, decodeURIComponent(url.pathname)));
+      const webapp = getWebapp();
+      const root = webapp + sep;
+      const file = normalize(join(webapp, decodeURIComponent(url.pathname)));
       if (!file.startsWith(root)) {
         res.writeHead(403, headers);
         return res.end();
@@ -179,7 +178,7 @@ export function startServer(port = PORT, host = HOST): Promise<Server> {
   });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (!BUNDLED && process.argv[1] === fileURLToPath(import.meta.url)) {
   await startServer();
   console.log(`diagent web on http://${HOST}:${PORT}/`);
 }

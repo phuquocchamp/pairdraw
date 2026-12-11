@@ -51,6 +51,16 @@ function lockedPidAlive(lock: string): boolean {
   }
 }
 
+// run/status.json is written by the daemon while it starts (first run downloads drawio). Advisory: any problem reads as "no status".
+function readStatus(home: string): { state: string; message: string; at: number } | null {
+  try {
+    const st = JSON.parse(readFileSync(join(runDir(home), "status.json"), "utf8"));
+    return typeof st?.message === "string" && typeof st?.at === "number" ? st : null;
+  } catch {
+    return null;
+  }
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Connects to the daemon socket, auto-starting a detached daemon when none runs.
@@ -80,9 +90,10 @@ export class DaemonClient {
     const dir = runDir(this.home);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const main = process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+    const sub = process.env.DIAGENT_DAEMON_SUBCOMMAND; // the plugin bundle is one file: diagent.mjs daemon
     const log = openSync(join(dir, "daemon.log"), "a", 0o600);
     // --home is only a marker so the process can be found with ps/pgrep.
-    const child = spawn(process.execPath, [main, `--home=${this.home}`], {
+    const child = spawn(process.execPath, [main, ...(sub ? [sub] : []), `--home=${this.home}`], {
       detached: true,
       stdio: ["ignore", log, log],
       env: { ...process.env, DIAGENT_HOME: this.home },
@@ -93,8 +104,10 @@ export class DaemonClient {
 
   private async open(): Promise<Socket> {
     const lock = join(runDir(this.home), "daemon.lock");
-    const deadline = Date.now() + this.timeoutMs;
+    const t0 = Date.now();
+    let deadline = t0 + this.timeoutMs;
     let delay = 25;
+    let said = "";
     let lastErr: unknown;
     let lastSpawn = 0;
     while (Date.now() < deadline) {
@@ -108,9 +121,18 @@ export class DaemonClient {
         lastSpawn = Date.now();
         this.spawnDaemon();
       }
+      const st = readStatus(this.home);
+      if (st && st.at >= t0) {
+        if (st.state === "error") throw new Error(`diagent daemon could not start: ${st.message}`);
+        // A slow first start (drawio download, Chrome) is not a failure: keep waiting while the daemon reports progress, up to 5 minutes.
+        deadline = Math.max(deadline, Math.min(t0 + 300_000, st.at + 45_000));
+        if (st.message !== said) console.error(`diagent: ${(said = st.message)}`);
+      }
       await sleep(delay);
       delay = Math.min(delay * 1.5, 500);
     }
+    const st = readStatus(this.home);
+    if (st && st.at >= t0 && st.state !== "error") throw new Error(`diagent daemon is still starting (${st.message}); try again in a minute`);
     throw new Error(`cannot reach diagent daemon: ${(lastErr as Error)?.message}`);
   }
 
