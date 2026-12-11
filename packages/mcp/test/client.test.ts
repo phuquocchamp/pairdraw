@@ -33,7 +33,7 @@ describe("DaemonClient", () => {
     process.env.DIAGENT_RPC_TIMEOUT_MS = "300";
     const client = await fake(() => {});
     const t0 = Date.now();
-    await expect(client.call("ping", {})).rejects.toThrow(/timed out after 300 ms.*ping/);
+    await expect(client.call("ping", {})).rejects.toThrow(/ping timed out after 300 ms/);
     expect(Date.now() - t0).toBeLessThan(3000);
   });
 
