@@ -8,6 +8,7 @@
 // - A scene is one page; all coordinates are absolute. Vertex "parent" is a vertex id or a layer id.
 // - Ancestor/descendant pairs are never reported as overlapping (a container holds its children).
 // - Containers are skipped by L1.label-overflow: their label sits in the header, outside the measured body.
+// - A label box that does not overlap its shape at all is an outside label set by style, not an overflow.
 // - L1.edge-crossings counts edge pairs, not segment pairs. Pairs sharing a terminal vertex, or two
 //   segments sharing an endpoint coordinate, are not crossings.
 // - L1.label-overlap does not repeat pairs of vertices whose bounds already overlap (L1.overlap covers them).
@@ -99,7 +100,11 @@ export function lintScene(scene: MeasuredScene, opts: L1Options = {}): Issue[] {
       const b = v.bounds;
       const l = v.labelBounds;
       const over = Math.max(b.x - l.x, b.y - l.y, l.x + l.w - (b.x + b.w), l.y + l.h - (b.y + b.h));
-      if (over > OVERFLOW_TOL) {
+      // A label wholly outside its shape is placed there by style (e.g. actor, verticalLabelPosition=bottom).
+      const insideW = Math.min(l.x + l.w, b.x + b.w) - Math.max(l.x, b.x);
+      const insideH = Math.min(l.y + l.h, b.y + b.h) - Math.max(l.y, b.y);
+      const placedOutside = insideW <= OVERFLOW_TOL || insideH <= OVERFLOW_TOL;
+      if (over > OVERFLOW_TOL && !placedOutside) {
         push(mk("L1.label-overflow", "warning", [v.id], `Label of "${v.id}" extends ${over.toFixed(1)}px outside its shape`, "Enlarge the shape, shorten the label or reduce the font size", page));
       }
     }

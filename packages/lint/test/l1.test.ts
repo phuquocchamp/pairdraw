@@ -109,6 +109,10 @@ describe("L1 edge cases", () => {
     expect(ruleList([v("A", 0, 0, 10, 10, { fontColor: "#777", fillColor: "#fff" })])).toEqual(["L1.low-contrast"]); // 4.48:1
     expect(ruleList([v("A", 0, 0, 10, 10, { label: "", fontColor: "#ffffff" })])).toEqual([]); // no text to read
   });
+  it("label-overflow: a label placed wholly outside the shape (actor style) is not an overflow", () => {
+    expect(ruleList([v("A", 0, 0, 30, 60, { shape: "actor", labelBounds: { x: -6, y: 61, w: 42, h: 14 } })])).toEqual([]);
+    expect(ruleList([v("A", 0, 0, 30, 60, { labelBounds: { x: -6, y: 50, w: 42, h: 14 } })])).toEqual(["L1.label-overflow"]);
+  });
   it("small-font: 9 passes, 8.9 fails", () => {
     expect(ruleList([v("A", 0, 0, 10, 10, { fontSize: 9 })])).toEqual([]);
     expect(ruleList([v("A", 0, 0, 10, 10, { fontSize: 8.9 })])).toEqual(["L1.small-font"]);
