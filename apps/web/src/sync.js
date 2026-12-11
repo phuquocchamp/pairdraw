@@ -1,0 +1,178 @@
+// Tab side of the live sync with the daemon (appended to PreConfig.js; no vendor file is edited).
+//
+// The daemon's engine page is the authority. This tab keeps a shadow copy of its pages as last synced, diffs against it
+// on every local model change (ui.diffPages) and sends the diff to the daemon. The daemon answers with the engine's
+// resulting diff, which is also what every other tab receives (see apps/daemon/src/sync-hub.ts for the protocol).
+// Incoming diffs are applied with DrawioFile.patch: agent diffs undoable (one undo step per agent patch), everything
+// else not undoable. Does nothing without ?file= (standalone editor).
+(function () {
+  var file = new URLSearchParams(location.search).get('file');
+  if (!file) return;
+
+  var listeners = {};
+  var S = window.diagentSync = {
+    file: file,
+    status: 'offline', // saved | saving | changed-on-disk | offline
+    issues: [],
+    agent: { online: false, applying: false },
+    stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, errors: [] },
+    on: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    emit: function (type, value) { (listeners[type] || []).forEach(function (fn) { fn(value); }); }
+  };
+
+  function setStatus(s) {
+    if (S.status === s) return;
+    S.status = s;
+    S.emit('status', s);
+  }
+
+  window.diagentOnUi(function (ui) {
+    var graph = ui.editor.graph;
+    var model = graph.model;
+    var ws = null;
+    var clientId = null;
+    var shadow = null;
+    var remote = false;
+    var seq = 0;
+    var sent = {}; // id -> JSON of the diff sent, until the engine's answer arrives
+    var pending = 0;
+    var resyncing = false;
+    var diskTimer = null;
+
+    S.ui = ui;
+    S.hash = function () { return ui.getHashValueForPages(ui.pages); };
+    S.undoSize = function () { var m = ui.editor.undoManager; return { size: m.history.length, next: m.indexOfNextAdd }; };
+
+    function snap() { return ui.clonePages(ui.pages); }
+    function post(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+    // The daemon saves the file. Without this drawio shows "Unsaved changes", asks before leaving and Ctrl+S downloads.
+    function quiet() {
+      var f = ui.getCurrentFile();
+      if (!f) return;
+      f.isModified = function () { return false; };
+      f.isRenamable = function () { return false; };
+      f.isAutosave = function () { return false; };
+      f.title = file.split('/').pop();
+    }
+
+    function onLocalChange() {
+      if (remote || shadow == null) return;
+      var current = snap();
+      var diff = ui.diffPages(shadow, current);
+      shadow = current;
+      if (mxUtils.isEmptyObject(diff)) return;
+      var id = clientId + ':' + (++seq);
+      sent[id] = JSON.stringify(diff);
+      pending++;
+      S.stats.sent++;
+      setStatus('saving');
+      post({ t: 'change', id: id, diff: diff });
+    }
+
+    function patch(diff, undoable) {
+      remote = true;
+      try {
+        ui.getCurrentFile().patch([diff], null, undoable);
+        S.stats.applied++;
+      } catch (e) {
+        S.stats.errors.push(String((e && e.stack) || e));
+      } finally {
+        remote = false;
+      }
+      shadow = snap();
+    }
+
+    function onDiff(msg) {
+      var own = msg.from === clientId && msg.id != null && Object.prototype.hasOwnProperty.call(sent, msg.id);
+      var mine = own ? sent[msg.id] : null;
+      if (own) { delete sent[msg.id]; pending--; }
+      if (msg.diff != null) {
+        if (own && mine === JSON.stringify(msg.diff)) S.stats.skipped++; // engine agreed with my edit, nothing to apply
+        else patch(msg.diff, msg.source === 'agent');
+      }
+      if (pending === 0) {
+        // Only compare when nothing of mine is in flight, otherwise back-to-back edits would look like a mismatch.
+        if (S.hash() !== msg.hash && !resyncing) {
+          resyncing = true;
+          S.stats.resyncs++;
+          post({ t: 'resync' });
+        }
+      }
+    }
+
+    function onFull(msg) {
+      remote = true;
+      try {
+        var cur = ui.currentPage && ui.currentPage.getId();
+        quiet();
+        ui.setFileData(msg.xml);
+        ui.editor.undoManager.clear();
+        var keep = cur && (ui.pages || []).filter(function (p) { return p.getId() === cur; })[0];
+        if (keep) ui.selectPage(keep);
+        ui.editor.graph.clearSelection();
+        quiet();
+      } catch (e) {
+        S.stats.errors.push(String((e && e.stack) || e));
+      } finally {
+        remote = false;
+      }
+      shadow = snap();
+      clientId = msg.client;
+      sent = {};
+      pending = 0;
+      resyncing = false;
+      S.stats.fulls++;
+      S.stats.lastFullHash = S.hash() === msg.hash;
+      S.issues = msg.issues || [];
+      S.agent = msg.agent || S.agent;
+      S.emit('issues', S.issues);
+      S.emit('agent', S.agent);
+      clearTimeout(diskTimer);
+      if (msg.reason === 'external') {
+        setStatus('changed-on-disk');
+        diskTimer = setTimeout(function () { if (S.status === 'changed-on-disk') setStatus('saved'); }, 3000);
+      } else {
+        setStatus(msg.status || 'saved');
+      }
+    }
+
+    function onMessage(e) {
+      var msg;
+      try { msg = JSON.parse(e.data); } catch (err) { return; }
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'full') onFull(msg);
+      else if (msg.t === 'diff') onDiff(msg);
+      else if (msg.t === 'issues') { S.issues = msg.issues; S.emit('issues', S.issues); }
+      else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
+      else if (msg.t === 'status') {
+        if (msg.state === 'saved' && pending > 0) return; // still waiting for the engine's answer to my edit
+        clearTimeout(diskTimer);
+        setStatus(msg.state);
+      }
+    }
+
+    function connect() {
+      ws = new WebSocket('ws://' + location.host + '/sync?file=' + encodeURIComponent(file));
+      ws.onopen = function () { post({ t: 'hello' }); };
+      ws.onmessage = onMessage;
+      ws.onclose = function () {
+        ws = null;
+        setStatus('offline');
+        setTimeout(connect, 1500);
+      };
+      ws.onerror = function () {};
+    }
+
+    // The blank local file exists only after the UI finished loading.
+    var wait = setInterval(function () {
+      if (!ui.getCurrentFile()) return;
+      clearInterval(wait);
+      quiet();
+      var save = ui.actions.get('save');
+      if (save) save.funct = function () {};
+      model.addListener(mxEvent.CHANGE, onLocalChange);
+      connect();
+    }, 50);
+  });
+})();
