@@ -43,7 +43,7 @@ const open = (page: Page) => page.locator(".dg-act").isVisible();
 const canvasWidth = (page: Page) => page.locator(".geDiagramContainer").evaluate((e) => e.getBoundingClientRect().width);
 
 describe("activity sidebar", () => {
-  it("is a tab of the format panel, toggled by the header button, Cmd/Ctrl+Shift+X and the tab itself", async () => {
+  it("is a tab of the format panel, toggled by the tab itself and Cmd/Ctrl+Shift+X", async () => {
     const file = join(dir, "toggle.drawio");
     writeFileSync(file, DOC);
     const { page, context } = await openTab(browser, live.daemon, file);
@@ -52,12 +52,11 @@ describe("activity sidebar", () => {
     const active = () => page.locator(".geFormatContainer .geActiveFormatTitle").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText));
     expect(await open(page)).toBe(false);
     expect(await page.locator(".geFormatContainer .geFormatTitle").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText))).toEqual(["Diagram", "Style", "Activity"]);
-    const btn = page.locator(".dg-right .dg-act-btn");
-    expect(await btn.innerText()).toBe("Activity");
+    expect(await page.locator(".dg-right .dg-act-btn").count()).toBe(0); // no header button, the tab is the entry point
 
-    await btn.click();
+    await tab.click();
     expect(await open(page)).toBe(true);
-    expect(await btn.getAttribute("aria-expanded")).toBe("true");
+    expect(await tab.getAttribute("aria-selected")).toBe("true");
     expect(await active()).toEqual(["Activity"]);
     expect(await page.locator(".dg-act").evaluate((e) => e.closest(".geFormatContainer") != null)).toBe(true);
     expect(await canvasWidth(page)).toBe(full); // no extra column
@@ -72,7 +71,7 @@ describe("activity sidebar", () => {
     await page.locator(".geFormatContainer .geFormatTitle", { hasText: "Arrange" }).click();
     expect(await open(page)).toBe(false);
     expect(await active()).toEqual(["Arrange"]);
-    expect(await btn.getAttribute("aria-expanded")).toBe("false");
+    expect(await tab.getAttribute("aria-selected")).toBe("false");
     await tab.click();
     expect(await open(page)).toBe(true);
     await page.locator(".geFormatContainer .geFormatTitle", { hasText: "Arrange" }).click();
@@ -85,11 +84,56 @@ describe("activity sidebar", () => {
     expect(await open(page)).toBe(false);
     expect(await active()).toEqual(["Arrange"]);
 
-    // with the format panel closed, the button opens it on the Activity tab
+    // with the format panel closed, the shortcut opens it on the Activity tab
     await page.evaluate(() => (window as any).diagentSync.ui.toggleFormatPanel(false));
     await until(() => page.evaluate(() => (window as any).diagentSync.ui.isFormatPanelVisible()), (v) => v === false);
-    await btn.click();
+    expect(await until(() => page.locator(".dg-fmt-split").isVisible(), (v) => v === false)).toBe(false); // after the close transition
+    await page.keyboard.press("ControlOrMeta+Shift+X");
     expect(await until(() => open(page), (v) => v === true)).toBe(true);
+    await context.close();
+  });
+
+  it("resizes the format panel by dragging its left edge, keeps the width, and resets on double-click", async () => {
+    const file = join(dir, "resize.drawio");
+    writeFileSync(file, DOC);
+    const { page, context } = await openTab(browser, live.daemon, file);
+    const fmtWidth = () => page.locator(".geFormatContainer").evaluate((e) => e.getBoundingClientRect().width);
+    expect(await fmtWidth()).toBe(240);
+    const full = await canvasWidth(page);
+    const split = page.locator(".dg-fmt-split");
+    const box = (await split.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + 200;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 100, y, { steps: 5 });
+    await page.mouse.up();
+    expect(await fmtWidth()).toBe(340);
+    expect(await until(() => canvasWidth(page), (w) => w === full - 100)).toBe(full - 100);
+    expect(await page.evaluate(() => localStorage.getItem("diagent.formatWidth"))).toBe("340");
+
+    // clamped: never below 240, never above half the window
+    await page.mouse.move(x - 100, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 400, y, { steps: 5 });
+    await page.mouse.up();
+    expect(await fmtWidth()).toBe(240);
+    const b2 = (await split.boundingBox())!;
+    await page.mouse.move(b2.x + 4, y);
+    await page.mouse.down();
+    await page.mouse.move(b2.x - 2000, y, { steps: 5 });
+    await page.mouse.up();
+    expect(await fmtWidth()).toBe(640);
+
+    // kept after a reload
+    await page.reload();
+    await page.locator(".dg-fmt-split").waitFor();
+    expect(await until(() => fmtWidth(), (w) => w === 640)).toBe(640);
+
+    await page.locator(".geFormatContainer .dg-act-tab").click();
+    await page.screenshot({ path: join(EVIDENCE, "activity-tab-wide.png") });
+    await page.locator(".dg-fmt-split").dblclick();
+    expect(await fmtWidth()).toBe(240);
+    expect(await page.evaluate(() => localStorage.getItem("diagent.formatWidth"))).toBeNull();
     await context.close();
   });
 
@@ -98,7 +142,7 @@ describe("activity sidebar", () => {
     writeFileSync(file, DOC);
     const mcp = await mcpFor(live.home, "claude-test");
     const { page, context } = await openTab(browser, live.daemon, file);
-    await page.locator(".dg-right .dg-act-btn").click();
+    await page.locator(".geFormatContainer .dg-act-tab").click();
     expect(await page.locator(".dg-act-empty").innerText()).toBe("No activity yet");
 
     const t0 = Date.now();
@@ -155,7 +199,7 @@ describe("activity sidebar", () => {
 
     // a second tab gets the backlog with its first sync
     const t2 = await openTab(browser, live.daemon, file);
-    await t2.page.locator(".dg-right .dg-act-btn").click();
+    await t2.page.locator(".geFormatContainer .dg-act-tab").click();
     expect(await rows(t2.page).count()).toBe(4);
     await t2.context.close();
 
@@ -164,7 +208,7 @@ describe("activity sidebar", () => {
     await context.close();
 
     const dark = await openTab(browser, live.daemon, file, "dark");
-    await dark.page.locator(".dg-right .dg-act-btn").click();
+    await dark.page.locator(".geFormatContainer .dg-act-tab").click();
     await dark.page.waitForTimeout(500);
     await dark.page.screenshot({ path: join(EVIDENCE, "activity-sidebar-dark.png") });
     await dark.context.close();
@@ -175,7 +219,7 @@ describe("activity sidebar", () => {
     writeFileSync(file, DOC);
     const mcp = await mcpFor(live.home, '<b onmouseover="window.__pwned=1">evil</b>');
     const { page, context } = await openTab(browser, live.daemon, file);
-    await page.locator(".dg-right .dg-act-btn").click();
+    await page.locator(".geFormatContainer .dg-act-tab").click();
     const hostile = '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=1</script>';
     await mcp.callTool({ name: "add_note", arguments: { file, text: hostile, ids: ["a"] } });
     await until(() => rows(page).count(), (n) => n >= 1, 1000);
@@ -191,7 +235,7 @@ describe("activity sidebar", () => {
       S.emit("activity", S.activity);
     });
     expect(await page.locator(".dg-act .dg-act-live").getAttribute("data-live")).toBe("true");
-    expect(await page.locator(".dg-act-btn[data-live]").first().getAttribute("data-live")).toBe("true");
+    expect(await page.locator(".dg-act-tab .dg-act-live").getAttribute("data-live")).toBe("true");
     expect(await rows(page).first().locator(".dg-act-ms").innerText()).toBe("running");
     expect(await page.locator(".dg-act .dg-act-live").evaluate((e) => getComputedStyle(e).animationName)).toBe("dg-pulse");
     await page.emulateMedia({ reducedMotion: "reduce" });

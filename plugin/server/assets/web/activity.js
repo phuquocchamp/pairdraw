@@ -1,7 +1,7 @@
 // Activity sidebar of the tab editor (appended to PreConfig.js after header.js; runtime only, vendor/drawio is untouched).
 // A tab of drawio's format panel, after Diagram/Style (or Style/Text/Arrange). drawio rebuilds those tabs on every
 // selection change, so Format.immediateRefresh is wrapped to add the tab again and re-attach the same panel node.
-// Toggle: the "Activity" button in the header or Cmd/Ctrl+Shift+X (keys.js diagentActivity).
+// Toggle: the tab itself or Cmd/Ctrl+Shift+X (keys.js diagentActivity). Also makes the format panel resizable.
 // Entries come from the daemon (sync.js S.activity) and are agent supplied: everything is set with textContent.
 (function () {
   if (!window.diagentSync || !window.diagentHeader) return;
@@ -32,8 +32,15 @@
     '.dg-act-row[data-ok="false"] .dg-act-tool, .dg-act-error { color: ' + RED + '; }',
     '.dg-act-empty { padding: 10px 8px; color: ' + MUTED + '; }',
     '.dg-act-live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: #9aa0a6; }',
-    '.dg-act-live[data-live="true"], .dg-act-btn[data-live="true"] .dg-act-live { background: #2BD48F; animation: dg-pulse 1.1s ease-out infinite; }',
-    '@media (prefers-reduced-motion: reduce) { .dg-act-live[data-live="true"], .dg-act-btn[data-live="true"] .dg-act-live { animation: none; box-shadow: 0 0 0 3px rgba(43, 212, 143, 0.4); } }'
+    '.dg-act-live[data-live="true"] { background: #2BD48F; animation: dg-pulse 1.1s ease-out infinite; }',
+    '@media (prefers-reduced-motion: reduce) { .dg-act-live[data-live="true"] { animation: none; box-shadow: 0 0 0 3px rgba(43, 212, 143, 0.4); } }',
+    '.dg-act-tab .dg-act-live { margin-right: 6px; vertical-align: 1px; }',
+    '.dg-act-tab .dg-act-live:not([data-live="true"]) { display: none; }',
+    // drawio fixes the format panel at 240px and has no splitter for it
+    '.geEditor > div.geFormatContainer { width: var(--dg-fmt-w, 240px); }',
+    '.dg-fmt-split { grid-column: 4; grid-row: 3; justify-self: start; width: 8px; margin-left: -4px; z-index: 2; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity 0.1s linear 0.1s; background: linear-gradient(light-dark(var(--dark-accent-text-color), var(--accent-text-color)), light-dark(var(--dark-accent-text-color), var(--accent-text-color))) no-repeat center/2px 100%; }',
+    '.dg-fmt-split:hover, .dg-fmt-split[data-drag="true"] { opacity: 1; }',
+    '.dg-fmt-split[hidden] { display: none; }'
   ].join('\n');
 
   function el(tag, cls, text) {
@@ -57,22 +64,18 @@
     var hideReads = false;
     var actOpen = false;
 
-    var btn = el('button', 'dg-act-btn');
-    btn.type = 'button';
-    btn.setAttribute('aria-expanded', 'false');
-    btn.setAttribute('aria-controls', 'dg-act');
-    btn.setAttribute('title', 'Activity (' + (/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl') + '+Shift+X)');
-    btn.appendChild(el('i', 'dg-act-live'));
-    btn.appendChild(el('span', null, 'Activity'));
-    window.diagentHeader.right.appendChild(btn);
 
     var panel = el('div', 'geFormatContent dg-act');
     panel.id = 'dg-act';
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', 'Activity');
     var tab = el('div', 'geFormatTitle dg-act-tab');
-    tab.appendChild(el('div', null, 'Activity'));
-    tab.setAttribute('title', 'Activity');
+    var tabDot = el('i', 'dg-act-live');
+    var tabText = el('div');
+    tabText.appendChild(tabDot);
+    tabText.appendChild(document.createTextNode('Activity'));
+    tab.appendChild(tabText);
+    tab.setAttribute('title', 'Activity (' + (/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl') + '+Shift+X)');
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-controls', 'dg-act');
     ui.initKeyboardButton(tab);
@@ -131,7 +134,6 @@
       if (!actOpen || !t || t === tab) return;
       actOpen = false;
       show();
-      sync();
       if (t === prevLabel) {
         t.classList.add('geActiveFormatTitle');
         t.setAttribute('aria-selected', 'true');
@@ -139,7 +141,7 @@
       }
     }, true);
     ui.addListener('formatWidthChanged', function () {
-      if (!ui.isFormatPanelVisible()) { actOpen = false; sync(); } // closing the format panel closes the tab
+      if (!ui.isFormatPanelVisible()) { actOpen = false; } // closing the format panel closes the tab
       else if (actOpen) format.refresh();
     });
 
@@ -153,7 +155,7 @@
     function render() {
       var items = S.activity.slice().sort(function (a, b) { return b.at - a.at; });
       var live = items.some(function (e) { return e.pending; });
-      btn.setAttribute('data-live', live ? 'true' : 'false');
+      tabDot.setAttribute('data-live', live ? 'true' : 'false');
       liveDot.setAttribute('data-live', live ? 'true' : 'false');
       liveDot.setAttribute('aria-label', live ? 'A call is running' : 'Idle');
       if (!actOpen) return;
@@ -183,15 +185,12 @@
       if (!shown) list.appendChild(el('div', 'dg-act-empty', 'No activity yet'));
     }
 
-    function sync() { btn.setAttribute('aria-expanded', actOpen ? 'true' : 'false'); }
     function toggle(open) {
       actOpen = open;
-      sync();
       render();
       if (open && !ui.isFormatPanelVisible()) ui.toggleFormatPanel(true); // refreshes on formatWidthChanged
       else format.immediateRefresh();
     }
-    btn.addEventListener('click', function () { toggle(!actOpen); });
     reads.addEventListener('click', function () {
       hideReads = !hideReads;
       reads.setAttribute('aria-pressed', hideReads ? 'true' : 'false');
@@ -199,6 +198,51 @@
     });
     window.addEventListener('diagent:activity', function () { toggle(!actOpen); });
     S.on('activity', render);
+
+    // Format panel splitter: drag its left edge, double-click for the default 240px. The width is kept per browser.
+    var grid = ui.formatContainer.parentNode; // .geEditor, the CSS grid
+    var KEY = 'diagent.formatWidth', MIN = 240;
+    var split = el('div', 'dg-fmt-split');
+    split.setAttribute('role', 'separator');
+    split.setAttribute('aria-orientation', 'vertical');
+    split.setAttribute('title', 'Drag to resize, double-click to reset');
+    grid.appendChild(split);
+    function maxW() { return Math.max(MIN, Math.min(640, Math.floor(window.innerWidth / 2))); }
+    function setW(w) {
+      if (w == null) grid.style.removeProperty('--dg-fmt-w');
+      else grid.style.setProperty('--dg-fmt-w', Math.round(Math.max(MIN, Math.min(maxW(), w))) + 'px');
+      ui.refresh(true); // the canvas has a new size
+    }
+    function showSplit() { split.hidden = !ui.isFormatPanelVisible(); }
+    var saved = parseInt(localStorage.getItem(KEY), 10);
+    if (saved > MIN) setW(saved);
+    showSplit();
+    ui.addListener('formatWidthChanged', showSplit);
+    var drag = null, frame = 0, lastW = null;
+    split.addEventListener('pointerdown', function (evt) {
+      drag = { x: evt.clientX, w: ui.formatContainer.offsetWidth };
+      split.setPointerCapture(evt.pointerId);
+      split.setAttribute('data-drag', 'true');
+      evt.preventDefault();
+    });
+    split.addEventListener('pointermove', function (evt) {
+      if (!drag) return;
+      lastW = drag.w + drag.x - evt.clientX;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(function () { setW(lastW); });
+    });
+    function end() {
+      if (!drag) return;
+      drag = null;
+      cancelAnimationFrame(frame);
+      if (lastW != null) setW(lastW);
+      lastW = null;
+      split.removeAttribute('data-drag');
+      localStorage.setItem(KEY, String(ui.formatContainer.offsetWidth));
+    }
+    split.addEventListener('pointerup', end);
+    split.addEventListener('pointercancel', end);
+    split.addEventListener('dblclick', function () { setW(null); localStorage.removeItem(KEY); });
     render();
   });
 })();
