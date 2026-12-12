@@ -1,23 +1,23 @@
 ---
 name: diagramming
-description: Create, change and self-check draw.io diagrams with the diagent MCP tools (get_diagram, patch_diagram, screenshot, add_note, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
+description: Create, change and self-check draw.io diagrams with the diagent MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
 ---
 
 # Diagramming workflow
 
 Nothing checks your diagram for you. You check your own work with a screenshot and a checklist, then fix what you find.
 
-1. Read: call `get_diagram` for an existing file. Never open the XML.
-2. Plan: write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` (see the table below).
+1. Read: call `get_diagram` for an existing file. Never open the XML. If the user has the editor open, `get_selection` tells you which cells "this" or "these" means, and `get_requests` returns what they typed on the canvas with Cmd/Ctrl+K.
+2. Plan: write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` (see the table below). For a vendor icon (AWS, Azure, GCP, Kubernetes, network...), call `search_shapes` and pass the result's `style`, `w` and `h` to `addNode` as they are; never guess a stencil name.
 3. Patch: `patch_diagram` in small batches (one group of related nodes and edges, then a `layout` op). A new path creates the file. Read the result of every call.
 4. Self-check: follow the loop below.
 5. Fix: patch only what the checklist found, then check again. Stop after three rounds and report what is left.
-6. Tell the user: `add_note` for what changed, or what needs their decision (an ambiguity, a guess, an unfixed finding).
+6. Tell the user: `add_note` for what changed, or what needs their decision (an ambiguity, a guess, an unfixed finding). When the work answers a canvas request, pass its id as `request` so the user sees it done. The user reviews each patch in the editor and can reject it.
 7. Show: if the user wants to watch, `open_in_editor` returns a one-time link. Give the link to the user; do not open it yourself.
 
 ## Self-check loop
 
-1. Call `screenshot` and `get_diagram` for the file.
+1. Call `screenshot` (with `labels: true` when you need to tie what you see to cell ids) and `get_diagram` for the file.
 2. Walk the checklist in [checklist.md](checklist.md) (general rules, and what is NOT a problem) and the file for the kind.
 3. For every finding, name the cell ids and the fix. Apply the fixes in one `patch_diagram` call.
 4. Repeat from 1 until nothing is left. Do not report the diagram as done before a clean pass.
@@ -38,6 +38,11 @@ Use the spec for facts (ids, labels, geometry, parents, pinned flags) and the sc
 ## Layout and pins
 
 Choose the `layout` algorithm per kind, protect hand-placed cells with `pin`, and relayout only part of a diagram with `scope`. See [layout.md](layout.md).
+
+## History and export
+
+- Every change to the file is kept as a version. `list_versions` shows them with their author (agent, tab = the user, external, restore); `diff_versions` says what changed between two of them by cell id; `restore_version` puts one back (as a new version). Ask the user before restoring over their edits.
+- `export_diagram` writes one page to SVG (editable, the diagram is embedded), PNG or PDF next to the file or at an absolute `out` path.
 
 ## Rules
 

@@ -111,8 +111,8 @@
     if (m.shape === 'cylinder3' || m.shape === 'cylinder') return 'cylinder';
     if (m.shape === 'umlActor') return 'actor';
     if (m.shape === 'cloud') return 'cloud';
-    if (p.order[0] === 'ellipse') return 'ellipse';
-    if (p.order[0] === 'rhombus') return 'rhombus';
+    if (p.order[0] === 'ellipse' || m.shape === 'ellipse') return 'ellipse';
+    if (p.order[0] === 'rhombus' || m.shape === 'rhombus') return 'rhombus';
     if (p.order[0] === 'text') return 'text';
     if (m.rounded === '1') return 'rounded';
     return 'rect';
@@ -501,11 +501,14 @@
     return graph().getSelectionCells().map(function (c) { return c.id; });
   }
 
-  // SVG markup of the current page; engine rasterises it with the browser.
-  function snapshot() {
-    var g = graph();
-    var svg = g.getSvg('#ffffff', 1, 20, true, false, true, true);
-    return mxUtils.getXml(svg);
+  // SVG markup of a page (default: the first, as in the spec); engine rasterises it with the browser.
+  // embed puts the whole file in the svg's content attribute, like drawio's editable SVG export.
+  function snapshot(pageId, embed) {
+    return withPage(pageId == null ? null : pageId, function () {
+      var svg = graph().getSvg('#ffffff', 1, 20, true, false, true, true);
+      if (embed) svg.setAttribute('content', exportXml());
+      return mxUtils.getXml(svg);
+    });
   }
 
   function exportXml() {
@@ -520,11 +523,135 @@
     return true;
   }
 
+  // drawio's own shape search (the sidebar's built-in index of every library, offline). Its results are closures that
+  // build a sidebar thumbnail; they are run with the thumbnail builders swapped for a recorder, which yields the exact
+  // cells, style and size drawio would insert. Bare style tokens (named styles such as "ellipse" or "image") are spelled
+  // out from the stylesheet, so the style round-trips through addNode's key/value style.
+  function resolveStyle(style) {
+    var p = parseStyle(style), out = {}, sheet = graph().getStylesheet().styles;
+    p.order.forEach(function (k) {
+      if (p.map[k] != null) return;
+      var named = sheet[k];
+      if (named) Object.keys(named).forEach(function (n) { if (!(n in out) && typeof named[n] !== 'object' && typeof named[n] !== 'function') out[n] = String(named[n]); });
+      else if (!('shape' in p.map)) out.shape = k;
+    });
+    p.order.forEach(function (k) { if (p.map[k] != null) out[k] = p.map[k]; });
+    Object.keys(out).forEach(function (k) { if (/[;=]/.test(k) || out[k].indexOf(';') >= 0 || k === PIN_KEY) delete out[k]; });
+    return out;
+  }
+  function searchShapes(query, limit) {
+    var sb = getUi().sidebar;
+    return new Promise(function (resolve, reject) {
+      sb.searchEntries(String(query), limit, 0, function (results) {
+        var out = [], seen = {};
+        var origV = sb.createVertexTemplateFromCells, origE = sb.createEdgeTemplateFromCells;
+        var rec = function (cells, w, h, title) { return { cells: cells, w: w, h: h, title: title }; };
+        sb.createVertexTemplateFromCells = rec;
+        sb.createEdgeTemplateFromCells = rec;
+        try {
+          results.forEach(function (fn) {
+            var r;
+            try { r = fn(); } catch (e) { return; }
+            if (!r || !r.cells || r.cells.length !== 1 || !r.cells[0].vertex) return; // single shapes only, no edges or templates
+            var style = r.cells[0].getStyle() || '';
+            if (seen[style]) return;
+            seen[style] = true;
+            var g = r.cells[0].getGeometry();
+            out.push({ title: r.title || '', style: resolveStyle(style), w: g ? g.width : r.w, h: g ? g.height : r.h });
+          });
+        } finally {
+          sb.createVertexTemplateFromCells = origV;
+          sb.createEdgeTemplateFromCells = origE;
+        }
+        resolve(out.slice(0, limit));
+      }, function (e) { reject(new Error(String(e))); }, true);
+    });
+  }
+
+  // Semantic diff of two drawio files, by cell id on each page (pages matched by id). Needs no loaded model: both
+  // texts are decoded with drawio's own page reader. x/y alone is a move; anything else that differs is a change.
+  function cellsOfPages(xml) {
+    var out = {};
+    getUi().getPagesForXml(xml).forEach(function (p) {
+      var cells = {};
+      (function walk(c) {
+        if (c == null) return;
+        if (c.vertex || c.edge) cells[c.id] = c;
+        for (var i = 0, n = c.getChildCount(); i < n; i++) walk(c.getChildAt(i));
+      })(p.root);
+      out[p.getId()] = { name: p.getName(), cells: cells };
+    });
+    return out;
+  }
+  function describeCell(c) {
+    var d = { id: c.id, kind: c.edge ? 'edge' : 'node', label: decodeLabel(c) };
+    if (c.edge) { d.source = c.source ? c.source.id : null; d.target = c.target ? c.target.id : null; }
+    return d;
+  }
+  function diffXml(aXml, bXml) {
+    var A = cellsOfPages(aXml), B = cellsOfPages(bXml), pages = [], ids = {};
+    Object.keys(A).concat(Object.keys(B)).forEach(function (k) { ids[k] = true; });
+    Object.keys(ids).forEach(function (pid) {
+      var a = A[pid] ? A[pid].cells : {}, b = B[pid] ? B[pid].cells : {};
+      var r = { page: pid, name: (B[pid] || A[pid]).name, added: [], removed: [], changed: [], moved: [] };
+      if (!A[pid]) r.pageAdded = true;
+      if (!B[pid]) r.pageRemoved = true;
+      Object.keys(b).forEach(function (id) { if (!a[id]) r.added.push(describeCell(b[id])); });
+      Object.keys(a).forEach(function (id) { if (!b[id]) r.removed.push(describeCell(a[id])); });
+      Object.keys(b).forEach(function (id) {
+        var x = a[id], y = b[id];
+        if (!x) return;
+        var fields = [], ga = x.getGeometry(), gb = y.getGeometry();
+        var la = decodeLabel(x), lb = decodeLabel(y);
+        if (la !== lb) fields.push('label');
+        if ((x.getStyle() || '') !== (y.getStyle() || '')) fields.push('style');
+        var pa = x.getParent() ? x.getParent().id : null, pb = y.getParent() ? y.getParent().id : null;
+        if (pa !== pb) fields.push('parent');
+        if (x.edge && ((x.source && x.source.id) !== (y.source && y.source.id) || (x.target && x.target.id) !== (y.target && y.target.id))) fields.push('ends');
+        if (ga && gb) {
+          if (ga.width !== gb.width || ga.height !== gb.height) { if (!x.edge) fields.push('size'); }
+          if (x.edge && JSON.stringify(ga.points || []) !== JSON.stringify(gb.points || [])) fields.push('route');
+        }
+        var moved = !x.edge && ga && gb && (ga.x !== gb.x || ga.y !== gb.y);
+        if (fields.length) {
+          var d = describeCell(y);
+          d.fields = fields;
+          if (fields.indexOf('label') >= 0) d.before = la;
+          if (moved) d.fields.push('position');
+          r.changed.push(d);
+        } else if (moved) {
+          r.moved.push({ id: id, label: lb });
+        }
+      });
+      if (r.pageAdded || r.pageRemoved || r.added.length || r.removed.length || r.changed.length || r.moved.length) pages.push(r);
+    });
+    return { pages: pages, summary: diffSummaryText(pages) };
+  }
+  function diffSummaryText(pages) {
+    var parts = [], name = function (d) { return d.label ? '"' + d.label.slice(0, 40) + '"' : d.id; };
+    var list = function (xs) { return xs.slice(0, 5).map(name).join(', ') + (xs.length > 5 ? ' and ' + (xs.length - 5) + ' more' : ''); };
+    pages.forEach(function (p) {
+      var pre = pages.length > 1 ? p.name + ': ' : '';
+      if (p.pageAdded) parts.push('new page ' + p.name);
+      if (p.pageRemoved) { parts.push('removed page ' + p.name); return; }
+      if (p.added.length) parts.push(pre + 'added ' + list(p.added));
+      if (p.removed.length) parts.push(pre + 'removed ' + list(p.removed));
+      var rel = p.changed.filter(function (c) { return c.fields.indexOf('label') >= 0; });
+      rel.slice(0, 5).forEach(function (c) { parts.push(pre + 'renamed "' + c.before.slice(0, 40) + '" to "' + c.label.slice(0, 40) + '"'); });
+      var ends = p.changed.filter(function (c) { return c.fields.indexOf('ends') >= 0; });
+      if (ends.length) parts.push(pre + 'reconnected ' + list(ends));
+      var other = p.changed.filter(function (c) { return c.fields.indexOf('label') < 0 && c.fields.indexOf('ends') < 0; });
+      if (other.length) parts.push(pre + 'changed ' + other.length + ' (' + Object.keys(other.reduce(function (o, c) { c.fields.forEach(function (f) { o[f] = 1; }); return o; }, {})).join(', ') + ')');
+      if (p.moved.length) parts.push(pre + 'moved ' + p.moved.length);
+    });
+    return parts.join('; ') || 'no change';
+  }
+
   function undoDepth() { return getUi().editor.undoManager.indexOfNextAdd; }
   function undo() { getUi().editor.undoManager.undo(); }
 
   window.diagent = {
     applyOps: applyOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
-    exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo
+    exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo, searchShapes: searchShapes, diffXml: diffXml
   };
 })();

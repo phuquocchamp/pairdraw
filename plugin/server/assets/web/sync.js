@@ -14,9 +14,11 @@
     file: file,
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
+    requests: [], // canvas requests for the agent, oldest first
+    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, at}, oldest first (agent.js)
     activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
     agent: { online: false, applying: false },
-    stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, errors: [] },
+    stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, queued: 0, rebased: 0, errors: [] },
     on: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     emit: function (type, value) { (listeners[type] || []).forEach(function (fn) { fn(value); }); }
   };
@@ -33,6 +35,7 @@
     var ws = null;
     var clientId = null;
     var shadow = null;
+    var base = null; // pages as the daemon last confirmed them: offline edits are diff(base, local)
     var remote = false;
     var seq = 0;
     var sent = {}; // id -> JSON of the diff sent, until the engine's answer arrives
@@ -46,7 +49,18 @@
     S.undoSize = function () { var m = ui.editor.undoManager; return { size: m.history.length, next: m.indexOfNextAdd }; };
 
     function snap() { return ui.clonePages(ui.pages); }
-    function post(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+    // The user's selection lives only in tabs (the engine page never has one): report it for get_selection.
+    var selTimer = null;
+    function sendSelection() {
+      clearTimeout(selTimer);
+      selTimer = setTimeout(function () {
+        var ids = graph.getSelectionCells().map(function (c) { return c.id; }).slice(0, 500);
+        post({ t: 'selection', page: ui.currentPage ? ui.currentPage.getId() : null, ids: ids });
+      }, 100);
+    }
+    function post(msg) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg)); return true; } return false; }
+    S.post = post;
 
     // The daemon saves the file. Without this drawio shows "Unsaved changes", asks before leaving and Ctrl+S downloads.
     function quiet() {
@@ -64,6 +78,7 @@
       var diff = ui.diffPages(shadow, current);
       shadow = current;
       if (mxUtils.isEmptyObject(diff)) return;
+      if (!ws || ws.readyState !== 1) { S.stats.queued++; return; } // offline: kept in diff(base, local), sent on reconnect
       var id = clientId + ':' + (++seq);
       sent[id] = JSON.stringify(diff);
       pending++;
@@ -72,10 +87,27 @@
       post({ t: 'change', id: id, diff: diff });
     }
 
+    // Ids an agent diff inserts or updates, for the review highlight.
+    function touched(diff) {
+      var ids = [], u = diff[EditorUi.DIFF_UPDATE] || {};
+      Object.keys(u).forEach(function (pid) {
+        var c = (u[pid] && u[pid].cells) || {};
+        (c[EditorUi.DIFF_INSERT] || []).forEach(function (x) { if (x && x.id) ids.push(x.id); });
+        Object.keys(c[EditorUi.DIFF_UPDATE] || {}).forEach(function (id) { ids.push(id); });
+      });
+      return ids;
+    }
+
     function patch(diff, undoable) {
       remote = true;
       try {
+        var um = ui.editor.undoManager, before = um.indexOfNextAdd;
         ui.getCurrentFile().patch([diff], null, undoable);
+        if (undoable && um.indexOfNextAdd > before) {
+          // An agent patch: kept for review until the user accepts or rejects it (agent.js).
+          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: touched(diff), at: Date.now() });
+          S.emit('reviews', S.reviews);
+        }
         S.stats.applied++;
       } catch (e) {
         S.stats.errors.push(String((e && e.stack) || e));
@@ -94,8 +126,9 @@
         else patch(msg.diff, msg.source === 'agent');
       }
       if (pending === 0) {
+        if (S.hash() === msg.hash) base = snap();
         // Only compare when nothing of mine is in flight, otherwise back-to-back edits would look like a mismatch.
-        if (S.hash() !== msg.hash && !resyncing) {
+        else if (!resyncing) {
           resyncing = true;
           S.stats.resyncs++;
           post({ t: 'resync' });
@@ -103,7 +136,31 @@
       }
     }
 
+    // Ids of every cell on every page, to drop inserts the daemon already has (an edit sent just before the link broke).
+    function cellIds() {
+      var ids = {};
+      (ui.pages || []).forEach(function (p) {
+        var root = p === ui.currentPage ? model.getRoot() : (ui.updatePageRoot(p), p.root);
+        (function walk(c) { if (c == null) return; ids[c.id] = true; for (var i = 0; i < c.getChildCount(); i++) walk(c.getChildAt(i)); })(root);
+      });
+      return ids;
+    }
+    function dropKnownInserts(diff) {
+      var ids = cellIds(), pages = {};
+      (ui.pages || []).forEach(function (p) { pages[p.getId()] = true; });
+      if (Array.isArray(diff[EditorUi.DIFF_INSERT])) diff[EditorUi.DIFF_INSERT] = diff[EditorUi.DIFF_INSERT].filter(function (p) { return !pages[p.id]; });
+      var u = diff[EditorUi.DIFF_UPDATE] || {};
+      Object.keys(u).forEach(function (pid) {
+        var cells = u[pid] && u[pid].cells;
+        if (cells && Array.isArray(cells[EditorUi.DIFF_INSERT])) cells[EditorUi.DIFF_INSERT] = cells[EditorUi.DIFF_INSERT].filter(function (c) { return !ids[c.id]; });
+      });
+      return diff;
+    }
+
     function onFull(msg) {
+      // Reconnected after the link broke (daemon restart, sleep): what changed here since the daemon last confirmed it is
+      // put back on top of the daemon's content and sent as an ordinary change. The engine still wins same-property conflicts.
+      var offline = msg.reason === 'hello' && clientId != null && base != null ? ui.diffPages(base, snap()) : null;
       remote = true;
       try {
         var cur = ui.currentPage && ui.currentPage.getId();
@@ -120,13 +177,19 @@
         remote = false;
       }
       shadow = snap();
+      base = shadow;
       clientId = msg.client;
       sent = {};
       pending = 0;
       resyncing = false;
       S.stats.fulls++;
+      sendSelection();
       S.stats.lastFullHash = S.hash() === msg.hash;
       S.notes = msg.notes || [];
+      S.requests = msg.requests || [];
+      S.reviews = []; // the undo history is gone, so nothing is left to reject
+      S.emit('reviews', S.reviews);
+      S.emit('requests', S.requests);
       S.agent = msg.agent || S.agent;
       S.activity = msg.activity || [];
       S.emit('activity', S.activity);
@@ -140,6 +203,14 @@
         diskTimer = setTimeout(function () { diskHold = false; if (S.status === 'changed-on-disk') setStatus('saved'); }, 3000);
       } else {
         setStatus(msg.status || 'saved');
+      }
+      if (offline != null && !mxUtils.isEmptyObject(offline)) {
+        try {
+          ui.getCurrentFile().patch([dropKnownInserts(offline)], null, false); // not remote: onLocalChange sends it
+          S.stats.rebased++;
+        } catch (e) {
+          S.stats.errors.push(String((e && e.stack) || e));
+        }
       }
     }
 
@@ -160,6 +231,7 @@
       if (msg.t === 'full') onFull(msg);
       else if (msg.t === 'diff') onDiff(msg);
       else if (msg.t === 'notes') { S.notes = msg.notes; S.emit('notes', S.notes); }
+      else if (msg.t === 'requests') { S.requests = msg.requests || []; S.emit('requests', S.requests); }
       else if (msg.t === 'activity') onActivity(msg.entry);
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {
@@ -190,6 +262,8 @@
       var save = ui.actions.get('save');
       if (save) save.funct = function () {};
       model.addListener(mxEvent.CHANGE, onLocalChange);
+      graph.getSelectionModel().addListener(mxEvent.CHANGE, sendSelection);
+      ui.editor.addListener('pageSelected', sendSelection);
       connect();
     }, 50);
   });

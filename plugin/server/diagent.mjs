@@ -38216,12 +38216,84 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
     }
   );
   server2.registerTool(
+    "get_selection",
+    {
+      description: "Return what the user has selected in the open Diagent tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
+      inputSchema: { file: File2 }
+    },
+    async ({ file: file2 }) => text(await call("getSelection", { file: file2 }))
+  );
+  server2.registerTool(
     "screenshot",
-    { description: "Render a diagram as a PNG image.", inputSchema: { file: File2 } },
-    async ({ file: file2 }) => {
-      const { png } = await call("screenshot", { file: file2 });
+    {
+      description: "Render one page of a diagram as a PNG image (default: the first page). With labels, every cell's id is drawn on it (nodes at their top left corner, edges at their middle), so you can name the exact cell you see.",
+      inputSchema: {
+        file: File2,
+        page: external_exports.string().optional().describe("page id from get_diagram"),
+        labels: external_exports.boolean().optional().describe("draw cell ids on the image")
+      }
+    },
+    async ({ file: file2, page, labels }) => {
+      const { png } = await call("screenshot", { file: file2, page, labels });
       return { content: [{ type: "image", data: png, mimeType: "image/png" }] };
     }
+  );
+  server2.registerTool(
+    "export_diagram",
+    {
+      description: "Export one page of a diagram to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
+      inputSchema: {
+        file: File2,
+        format: external_exports.enum(["svg", "png", "pdf"]),
+        out: external_exports.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
+        page: external_exports.string().optional().describe("page id from get_diagram; default: the first page"),
+        scale: external_exports.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1")
+      }
+    },
+    async (args) => text(await call("export", args))
+  );
+  server2.registerTool(
+    "get_requests",
+    {
+      description: "Requests the user typed on the canvas of the Diagent editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
+      inputSchema: { file: EditorFile.optional(), peek: external_exports.boolean().optional() }
+    },
+    async (args) => text(await call("getRequests", args))
+  );
+  server2.registerTool(
+    "list_versions",
+    {
+      description: "List the saved versions of a diagram, newest first: version number, time, who changed it (agent, tab = the user in the editor, external = another program, disk = as first found, restore) and a summary. A version is kept each time the file changes.",
+      inputSchema: { file: EditorFile }
+    },
+    async ({ file: file2 }) => text(await call("listVersions", { file: file2 }))
+  );
+  server2.registerTool(
+    "diff_versions",
+    {
+      description: "Semantic diff between two versions of a diagram, by cell id: added, removed, changed (label, style, parent, ends, size, route) and moved cells per page, plus a one-line summary. to defaults to the latest version.",
+      inputSchema: { file: EditorFile, from: external_exports.number().int().min(1), to: external_exports.number().int().min(1).optional() }
+    },
+    async (args) => text(await call("diffVersions", args))
+  );
+  server2.registerTool(
+    "restore_version",
+    {
+      description: "Put an earlier version of a diagram back. The restore is itself a new version, so nothing is lost. Open editor tabs reload. Ask the user before restoring over their edits.",
+      inputSchema: { file: EditorFile, version: external_exports.number().int().min(1) }
+    },
+    async (args) => text(await call("restoreVersion", args))
+  );
+  server2.registerTool(
+    "search_shapes",
+    {
+      description: "Search drawio's shape libraries (AWS, Azure, GCP, Kubernetes, network, UML, BPMN, basic shapes and more) by name, offline. Each result has a title, a style and a size: use them as they are in addNode (style, geometry.w and geometry.h) to get that exact icon.",
+      inputSchema: {
+        query: external_exports.string().trim().min(1).max(200).describe('e.g. "lambda", "s3 bucket", "kubernetes pod", "database"'),
+        limit: external_exports.number().int().min(1).max(50).optional().describe("default 10")
+      }
+    },
+    async (args) => text(await call("searchShapes", args))
   );
   server2.registerTool(
     "add_note",
@@ -38231,7 +38303,8 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
         file: EditorFile,
         text: external_exports.string().trim().min(1).max(500).describe("plain text, never rendered as HTML"),
         ids: external_exports.array(external_exports.string().min(1)).max(100).optional().describe("cell ids the note is about"),
-        level: external_exports.enum(["info", "warning"]).optional()
+        level: external_exports.enum(["info", "warning"]).optional(),
+        request: external_exports.string().optional().describe("id of the canvas request this note answers (from get_requests); marks it done")
       }
     },
     async (args) => text(await call("addNote", args))
@@ -38262,7 +38335,7 @@ var init_src2 = __esm({
     File2 = external_exports.string().describe("absolute path of the .drawio file");
     EditorFile = external_exports.string().refine((f) => isAbsolute(f) && /\.(drawio|dio)$/i.test(f), "must be an absolute path ending in .drawio or .dio").describe("absolute path of the .drawio file");
     text = (v, isError = false) => ({
-      content: [{ type: "text", text: JSON.stringify(v, null, 2) }],
+      content: [{ type: "text", text: JSON.stringify(v) }],
       ...isError ? { isError: true } : {}
     });
   }
@@ -40613,7 +40686,7 @@ var require_websocket = __commonJS({
     var net = __require("net");
     var querystring = __require("querystring");
     var tls = __require("tls");
-    var { randomBytes: randomBytes4, createHash: createHash2 } = __require("crypto");
+    var { randomBytes: randomBytes4, createHash: createHash5 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -41310,7 +41383,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
+        const digest = createHash5("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -41695,7 +41768,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash2 } = __require("crypto");
+    var { createHash: createHash5 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -42005,7 +42078,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
+        const digest = createHash5("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -42113,19 +42186,134 @@ import { join as join2 } from "node:path";
 function runDir2(home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) {
   return join2(home, "run");
 }
-var socketPath, lockPath, tokenPath;
+var socketPath, lockPath, tokenPath, stateDir, historyDir;
 var init_paths = __esm({
   "apps/daemon/src/paths.ts"() {
     "use strict";
     socketPath = (home) => join2(runDir2(home), "daemon.sock");
     lockPath = (home) => join2(runDir2(home), "daemon.lock");
     tokenPath = (home) => join2(runDir2(home), "token");
+    stateDir = (home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) => join2(home, "state");
+    historyDir = (home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) => join2(home, "history");
+  }
+});
+
+// apps/daemon/src/history.ts
+import { createHash } from "node:crypto";
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join as join3 } from "node:path";
+function createHistory(dir, max = 200) {
+  const folder = (file2) => join3(dir, createHash("sha256").update(file2).digest("hex").slice(0, 32));
+  const cache = /* @__PURE__ */ new Map();
+  function list(file2) {
+    let vs = cache.get(file2);
+    if (!vs) {
+      try {
+        const idx = JSON.parse(readFileSync2(join3(folder(file2), "index.json"), "utf8"));
+        vs = idx?.file === file2 && Array.isArray(idx.versions) ? idx.versions.filter((v) => Number.isInteger(v?.v) && typeof v.sha === "string") : [];
+      } catch {
+        vs = [];
+      }
+      cache.set(file2, vs);
+    }
+    return vs;
+  }
+  function writeIndex(file2, vs) {
+    const f = join3(folder(file2), "index.json");
+    writeFileSync(`${f}.tmp`, JSON.stringify({ file: file2, versions: vs }), { mode: 384 });
+    renameSync(`${f}.tmp`, f);
+  }
+  function record2(file2, text3, meta3) {
+    const vs = list(file2);
+    const sha = createHash("sha256").update(text3).digest("hex");
+    if (vs.length > 0 && vs[vs.length - 1].sha === sha) return null;
+    mkdirSync2(folder(file2), { recursive: true, mode: 448 });
+    const v = { v: (vs[vs.length - 1]?.v ?? 0) + 1, at: Date.now(), author: meta3.author, summary: meta3.summary.slice(0, 200), bytes: Buffer.byteLength(text3), sha };
+    if (meta3.client) v.client = meta3.client.slice(0, 64);
+    writeFileSync(join3(folder(file2), `${v.v}.xml`), text3, { mode: 384 });
+    vs.push(v);
+    while (vs.length > max) {
+      const old = vs.shift();
+      try {
+        unlinkSync(join3(folder(file2), `${old.v}.xml`));
+      } catch {
+      }
+    }
+    writeIndex(file2, vs);
+    return v;
+  }
+  function text2(file2, v) {
+    if (!list(file2).some((x) => x.v === v)) throw new Error(`no version ${v} of ${file2}`);
+    return readFileSync2(join3(folder(file2), `${v}.xml`), "utf8");
+  }
+  return { list, record: record2, text: text2, latest: (file2) => list(file2).at(-1) ?? null };
+}
+var init_history = __esm({
+  "apps/daemon/src/history.ts"() {
+    "use strict";
+  }
+});
+
+// apps/daemon/src/state.ts
+import { createHash as createHash2 } from "node:crypto";
+import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
+function createStateStore(dir, delayMs = 300) {
+  const timers = /* @__PURE__ */ new Map();
+  const pathOf = (file2) => join4(dir, createHash2("sha256").update(file2).digest("hex").slice(0, 32) + ".json");
+  function write(file2, data) {
+    mkdirSync3(dir, { recursive: true, mode: 448 });
+    const path = pathOf(file2);
+    const tmp = `${path}.${process.pid}.tmp`;
+    try {
+      writeFileSync2(tmp, JSON.stringify({ file: file2, ...data }), { mode: 384 });
+      renameSync2(tmp, path);
+    } catch (e) {
+      try {
+        unlinkSync2(tmp);
+      } catch {
+      }
+      console.error(`diagent: cannot save state of ${file2}: ${e.message}`);
+    }
+  }
+  return {
+    load(file2) {
+      try {
+        const v = JSON.parse(readFileSync3(pathOf(file2), "utf8"));
+        return v && typeof v === "object" && v.file === file2 ? v : null;
+      } catch {
+        return null;
+      }
+    },
+    save(file2, get) {
+      const old = timers.get(file2);
+      if (old) clearTimeout(old.timer);
+      const timer = setTimeout(() => {
+        timers.delete(file2);
+        write(file2, get());
+      }, delayMs);
+      timer.unref();
+      timers.set(file2, { timer, get });
+    },
+    flush() {
+      for (const [file2, t] of timers) {
+        clearTimeout(t.timer);
+        write(file2, t.get());
+      }
+      timers.clear();
+    }
+  };
+}
+var init_state = __esm({
+  "apps/daemon/src/state.ts"() {
+    "use strict";
   }
 });
 
 // apps/daemon/src/activity.ts
 import { randomBytes } from "node:crypto";
-function createActivity(broadcast) {
+function createActivity(broadcast, onFinish = () => {
+}) {
   const done = /* @__PURE__ */ new Map();
   const open2 = /* @__PURE__ */ new Map();
   function begin(file2, b) {
@@ -42145,10 +42333,10 @@ function createActivity(broadcast) {
     if (!open2.has(file2)) open2.set(file2, /* @__PURE__ */ new Map());
     open2.get(file2).set(e.id, e);
     broadcast(file2, { t: "activity", entry: { ...e } });
-    let finished = false;
+    let finished2 = false;
     return (r) => {
-      if (finished) return;
-      finished = true;
+      if (finished2) return;
+      finished2 = true;
       open2.get(file2)?.delete(e.id);
       if (open2.get(file2)?.size === 0) open2.delete(file2);
       e.pending = false;
@@ -42162,10 +42350,31 @@ function createActivity(broadcast) {
       if (list.length > MAX_ENTRIES) list.splice(0, list.length - MAX_ENTRIES);
       done.set(file2, list);
       broadcast(file2, { t: "activity", entry: { ...e } });
+      onFinish(file2);
     };
   }
   const backlog = (file2) => [...done.get(file2) ?? [], ...open2.get(file2)?.values() ?? []].map((e) => ({ ...e }));
-  return { begin, backlog };
+  const finished = (file2) => (done.get(file2) ?? []).map((e) => ({ ...e }));
+  function hydrate(file2, entries) {
+    if (!Array.isArray(entries) || done.has(file2)) return;
+    const ok = entries.filter((e) => !!e && typeof e === "object" && typeof e.id === "string" && typeof e.tool === "string" && typeof e.at === "number");
+    const list = ok.slice(-MAX_ENTRIES).map((e) => ({
+      id: cut(e.id, 32),
+      at: e.at,
+      source: e.source === "tab" ? "tab" : "mcp",
+      client: cut(e.client, MAX_NAME),
+      tool: cut(e.tool, MAX_NAME),
+      pending: false,
+      ms: typeof e.ms === "number" ? e.ms : null,
+      ok: typeof e.ok === "boolean" ? e.ok : null,
+      summary: cut(e.summary ?? "", MAX_SUMMARY),
+      ids: cleanIds(e.ids),
+      ...typeof e.error === "string" ? { error: cut(e.error, MAX_ERROR) } : {},
+      ...typeof e.session === "string" ? { session: cut(e.session, MAX_NAME) } : {}
+    }));
+    if (list.length) done.set(file2, list);
+  }
+  return { begin, backlog, finished, hydrate };
 }
 function patchSummary(params) {
   const ops = Array.isArray(params?.ops) ? params.ops : [];
@@ -42226,18 +42435,51 @@ function createHub(opts) {
   const rooms = /* @__PURE__ */ new Map();
   const revs = /* @__PURE__ */ new Map();
   const notes = /* @__PURE__ */ new Map();
+  const requests = /* @__PURE__ */ new Map();
   const status = /* @__PURE__ */ new Map();
   const applying = /* @__PURE__ */ new Set();
   const lastSeen = /* @__PURE__ */ new Map();
   const settleQueued = /* @__PURE__ */ new Set();
   const watched = /* @__PURE__ */ new Set();
+  const selections = /* @__PURE__ */ new Map();
   let lastOnline = false;
   const send = (c, msg) => {
     if (c.ws.readyState === 1) c.ws.send(JSON.stringify(msg));
   };
   const room = (file2) => [...rooms.get(file2) ?? []].filter((c) => c.ready);
   const broadcast = (file2, msg) => room(file2).forEach((c) => send(c, msg));
-  const activity = createActivity(broadcast);
+  const store = opts.store;
+  const persist = (file2) => store?.save(file2, () => ({ notes: notes.get(file2) ?? [], requests: requests.get(file2) ?? [], activity: log.finished(file2) }));
+  const log = createActivity(broadcast, persist);
+  const loaded = /* @__PURE__ */ new Set();
+  function load(file2) {
+    if (!store || loaded.has(file2)) return;
+    loaded.add(file2);
+    const s = store.load(file2);
+    if (!s) return;
+    if (Array.isArray(s.notes) && !notes.has(file2)) {
+      const ok = s.notes.filter((n) => !!n && typeof n.id === "string" && typeof n.text === "string" && n.text.length <= MAX_NOTE_TEXT && typeof n.at === "number");
+      const list = ok.slice(-MAX_NOTES).map((n) => ({ id: n.id, text: n.text, ids: Array.isArray(n.ids) ? n.ids.filter((i) => typeof i === "string").slice(0, 100) : [], level: n.level === "warning" ? "warning" : "info", at: n.at }));
+      if (list.length) notes.set(file2, list);
+    }
+    if (Array.isArray(s.requests) && !requests.has(file2)) {
+      const ok = s.requests.filter((r) => !!r && typeof r.id === "string" && typeof r.text === "string" && r.text.length <= MAX_REQUEST_TEXT && typeof r.at === "number");
+      const list = ok.slice(-MAX_REQUESTS).map((r) => ({
+        id: r.id,
+        text: r.text,
+        ids: Array.isArray(r.ids) ? r.ids.filter((i) => typeof i === "string").slice(0, 500) : [],
+        page: typeof r.page === "string" ? r.page : null,
+        at: r.at,
+        status: r.status === "taken" || r.status === "done" ? r.status : "open"
+      }));
+      if (list.length) requests.set(file2, list);
+    }
+    log.hydrate(file2, s.activity);
+  }
+  const activity = {
+    begin: (file2, b) => (load(file2), log.begin(file2, b)),
+    backlog: (file2) => (load(file2), log.backlog(file2))
+  };
   const agentOnline = () => {
     const now = Date.now();
     for (const t of lastSeen.values()) if (now - t < opts.agentTtlMs) return true;
@@ -42256,8 +42498,9 @@ function createHub(opts) {
     broadcast(file2, { t: "status", state });
   }
   async function fullMsg(file2, c, reason) {
+    load(file2);
     const snap = await sync.snapshot(file2);
-    return { t: "full", ...snap, rev: revs.get(file2) ?? 0, client: c.id, reason, notes: notes.get(file2) ?? [], activity: activity.backlog(file2), agent: agentMsg(file2), status: status.get(file2) ?? "saved" };
+    return { t: "full", ...snap, rev: revs.get(file2) ?? 0, client: c.id, reason, notes: notes.get(file2) ?? [], requests: requests.get(file2) ?? [], activity: activity.backlog(file2), agent: agentMsg(file2), status: status.get(file2) ?? "saved" };
   }
   async function publish(file2, r, meta3) {
     if (r.reloaded) {
@@ -42279,6 +42522,7 @@ function createHub(opts) {
       settleQueued.delete(file2);
       try {
         await sync.save(file2);
+        opts.onSaved?.(file2, "tab");
         if (!settleQueued.has(file2)) setStatus(file2, "saved");
       } catch (e) {
         if (/changed on disk/.test(e?.message ?? "")) await reload(file2);
@@ -42289,18 +42533,23 @@ function createHub(opts) {
   }
   async function reload(file2) {
     if (!sync) return;
+    let r;
     try {
-      if (!await sync.reloadIfChanged(file2)) return;
+      r = await sync.reloadIfChanged(file2);
+      if (!r) return;
+      opts.onSaved?.(file2, "external");
     } catch {
       setStatus(file2, "changed-on-disk");
       return;
     }
     await afterMutation(file2, { source: "external" });
-    setStatus(file2, "saved");
+    if (r === "merged") scheduleSettle(file2);
+    else setStatus(file2, "saved");
   }
   function watch(file2) {
     if (!sync || watched.has(file2)) return;
     watched.add(file2);
+    opts.onWatch?.(file2);
     watchFile(file2, { interval: 150, persistent: false }, () => {
       void serial(file2, () => reload(file2)).catch(() => {
       });
@@ -42326,7 +42575,13 @@ function createHub(opts) {
       }
       if (!m || typeof m !== "object") return;
       if (m.t === "hello" || m.t === "resync") void hello(m.t);
-      else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
+      else if (m.t === "request" && c.ready && typeof m.text === "string" && m.text.trim() && m.text.length <= MAX_REQUEST_TEXT) {
+        const ids = Array.isArray(m.ids) ? [...new Set(m.ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500) : [];
+        addRequest(file2, { id: randomBytes2(6).toString("hex"), text: m.text.trim(), ids, page: typeof m.page === "string" ? m.page : null, at: Date.now(), status: "open" });
+      } else if (m.t === "selection" && Array.isArray(m.ids)) {
+        const ids = [...new Set(m.ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500);
+        selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
+      } else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
         const d2 = diffSummary(m.diff);
         const finish = activity.begin(file2, { source: "tab", tool: "edit", summary: d2.summary, ids: d2.ids });
         void serial(file2, async () => {
@@ -42345,21 +42600,63 @@ function createHub(opts) {
     });
     ws.on("close", () => {
       rooms.get(file2)?.delete(c);
+      selections.delete(c);
       if (rooms.get(file2)?.size === 0) rooms.delete(file2);
     });
   }
-  function addNote(file2, text2, ids, level) {
+  function setRequests(file2, list) {
+    requests.set(file2, list.slice(-MAX_REQUESTS));
+    persist(file2);
+    broadcast(file2, { t: "requests", requests: requests.get(file2) });
+  }
+  function addRequest(file2, r) {
+    load(file2);
+    const finish = log.begin(file2, { source: "tab", tool: "request", summary: r.text, ids: r.ids });
+    finish({ ok: true });
+    setRequests(file2, [...requests.get(file2) ?? [], r]);
+  }
+  function takeRequests(file2, peek) {
+    const files = file2 ? (load(file2), [file2]) : [...requests.keys()];
+    const out = [];
+    for (const f of files) {
+      const list = requests.get(f) ?? [];
+      const open2 = list.filter((r) => r.status === "open");
+      if (!open2.length) continue;
+      out.push(...open2.map((r) => ({ ...r, file: f })));
+      if (!peek) setRequests(f, list.map((r) => r.status === "open" ? { ...r, status: "taken" } : r));
+    }
+    return out;
+  }
+  function addNote(file2, text2, ids, level, request) {
     if (typeof text2 !== "string" || !text2.trim() || text2.length > MAX_NOTE_TEXT) throw new Error(`text is required, at most ${MAX_NOTE_TEXT} characters`);
     if (ids !== void 0 && (!Array.isArray(ids) || ids.length > 100 || ids.some((i) => typeof i !== "string"))) throw new Error("ids must be an array of strings");
     if (level !== void 0 && level !== "info" && level !== "warning") throw new Error('level must be "info" or "warning"');
+    load(file2);
+    if (request !== void 0 && (typeof request !== "string" || !(requests.get(file2) ?? []).some((r) => r.id === request))) throw new Error(`unknown request ${String(request)} for this file`);
     const note = { id: randomBytes2(6).toString("hex"), text: text2, ids: ids ?? [], level: level ?? "info", at: Date.now() };
+    if (typeof request === "string") {
+      note.request = request;
+      setRequests(file2, (requests.get(file2) ?? []).map((r) => r.id === request ? { ...r, status: "done" } : r));
+    }
     const list = [...notes.get(file2) ?? [], note].slice(-MAX_NOTES);
     notes.set(file2, list);
+    persist(file2);
     broadcast(file2, { t: "notes", notes: list });
     return { ok: true, id: note.id, count: list.length };
   }
+  function selection(file2) {
+    const tabs = room(file2);
+    let best;
+    for (const c of tabs) {
+      const s = selections.get(c);
+      if (s && (!best || s.at >= best.at)) best = s;
+    }
+    return { tabs: tabs.length, page: best?.page ?? null, ids: best?.ids ?? [], at: best?.at ?? null };
+  }
   function clearNotes(file2) {
+    load(file2);
     notes.delete(file2);
+    persist(file2);
     broadcast(file2, { t: "notes", notes: [] });
     return { ok: true, count: 0 };
   }
@@ -42372,6 +42669,8 @@ function createHub(opts) {
     scheduleSettle,
     addNote,
     clearNotes,
+    takeRequests,
+    selection,
     touchAgent(session) {
       lastSeen.set(session, Date.now());
       if (!lastOnline) {
@@ -42394,23 +42693,26 @@ function createHub(opts) {
     clients: () => [...rooms.values()].reduce((n, s) => n + s.size, 0),
     close() {
       clearInterval(timer);
+      store?.flush();
       for (const f of watched) unwatchFile(f);
       for (const s of rooms.values()) for (const c of s) c.ws.terminate();
     }
   };
 }
-var MAX_NOTES, MAX_NOTE_TEXT;
+var MAX_REQUESTS, MAX_REQUEST_TEXT, MAX_NOTES, MAX_NOTE_TEXT;
 var init_sync_hub = __esm({
   "apps/daemon/src/sync-hub.ts"() {
     "use strict";
     init_activity();
+    MAX_REQUESTS = 50;
+    MAX_REQUEST_TEXT = 2e3;
     MAX_NOTES = 50;
     MAX_NOTE_TEXT = 500;
   }
 });
 
 // apps/web/src/assets.ts
-import { dirname as dirname2, join as join3, resolve as resolve3 } from "node:path";
+import { dirname as dirname2, join as join5, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var BUNDLED, here2, REPO, A, assetPath, DEV_WEBAPP, webapp, getWebapp, setWebapp;
 var init_assets = __esm({
@@ -42419,17 +42721,17 @@ var init_assets = __esm({
     BUNDLED = true;
     here2 = dirname2(fileURLToPath2(import.meta.url));
     REPO = resolve3(here2, "../../..");
-    A = join3(here2, "assets");
+    A = join5(here2, "assets");
     assetPath = {
-      webJs: (name) => BUNDLED ? join3(A, "web", name) : join3(here2, name),
-      webBrand: (name) => BUNDLED ? join3(A, "web/brand", name) : join3(here2, "brand", name),
-      brandDir: BUNDLED ? join3(A, "brand") : join3(REPO, "assets/brand"),
-      notice: BUNDLED ? join3(A, "NOTICE") : join3(REPO, "NOTICE"),
-      drawioLicense: BUNDLED ? join3(A, "drawio-LICENSE") : join3(REPO, "vendor/drawio/LICENSE"),
-      bridge: BUNDLED ? join3(A, "bridge.js") : join3(REPO, "packages/bridge/src/bridge.js"),
-      engineSync: BUNDLED ? join3(A, "engine-sync.js") : join3(REPO, "apps/daemon/src/engine-sync.js")
+      webJs: (name) => BUNDLED ? join5(A, "web", name) : join5(here2, name),
+      webBrand: (name) => BUNDLED ? join5(A, "web/brand", name) : join5(here2, "brand", name),
+      brandDir: BUNDLED ? join5(A, "brand") : join5(REPO, "assets/brand"),
+      notice: BUNDLED ? join5(A, "NOTICE") : join5(REPO, "NOTICE"),
+      drawioLicense: BUNDLED ? join5(A, "drawio-LICENSE") : join5(REPO, "vendor/drawio/LICENSE"),
+      bridge: BUNDLED ? join5(A, "bridge.js") : join5(REPO, "packages/bridge/src/bridge.js"),
+      engineSync: BUNDLED ? join5(A, "engine-sync.js") : join5(REPO, "apps/daemon/src/engine-sync.js")
     };
-    DEV_WEBAPP = join3(REPO, "vendor/drawio/src/main/webapp");
+    DEV_WEBAPP = join5(REPO, "vendor/drawio/src/main/webapp");
     webapp = DEV_WEBAPP;
     getWebapp = () => webapp;
     setWebapp = (dir) => {
@@ -42441,7 +42743,7 @@ var init_assets = __esm({
 // apps/web/src/server.ts
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join as join4, normalize, sep } from "node:path";
+import { extname, join as join6, normalize, sep } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function brandIndex(html) {
   return html.replace(/<title>[\s\S]*?<\/title>/, "<title>Diagent</title>").replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, "").replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">').replace(/<link rel="canonical"[^>]*>/, "").replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="diagent-manifest.json">').replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">').replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">').replace(/<link rel="shortcut icon"[^>]*>/, "").replace("</head>", '<link rel="stylesheet" type="text/css" href="diagent-brand.css"></head>').replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Diagent">').replace(/<noscript>[\s\S]*?<\/noscript>/, "<noscript><h1>Diagent</h1><p>JavaScript is required.</p></noscript>");
@@ -42466,22 +42768,23 @@ async function handleRequest(req, res, host = HOST) {
         return res.end();
       }
       res.writeHead(200, { ...headers, "Content-Type": MIME[".html"] });
-      return res.end(brandIndex(await readText(join4(getWebapp(), "index.html"))));
+      return res.end(brandIndex(await readText(join6(getWebapp(), "index.html"))));
     }
     if (url2.pathname === "/js/PreConfig.js") {
       const body = [
-        await readText(join4(getWebapp(), "js/PreConfig.js")),
+        await readText(join6(getWebapp(), "js/PreConfig.js")),
         await readText(assetPath.webJs("diagent-config.js")),
         await readText(assetPath.webJs("keys.js")),
         await readText(assetPath.webJs("brand.js")),
         await readText(assetPath.webJs("sync.js")),
         await readText(assetPath.webJs("header.js")),
-        await readText(assetPath.webJs("activity.js"))
+        await readText(assetPath.webJs("activity.js")),
+        await readText(assetPath.webJs("agent.js"))
       ].join("\n");
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(body);
     }
-    if (url2.pathname === "/diagent-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js") {
+    if (url2.pathname === "/diagent-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js" || url2.pathname === "/agent.js") {
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(await readText(assetPath.webJs(url2.pathname.slice(1))));
     }
@@ -42491,7 +42794,7 @@ async function handleRequest(req, res, host = HOST) {
       return res.end(await readFile(brand[0]));
     }
     if (url2.pathname.startsWith("/brand/")) {
-      const f = normalize(join4(ASSETS, decodeURIComponent(url2.pathname.slice(7))));
+      const f = normalize(join6(ASSETS, decodeURIComponent(url2.pathname.slice(7))));
       const fst = f.startsWith(ASSETS + sep) ? await stat(f).catch(() => null) : null;
       if (!fst?.isFile()) {
         res.writeHead(404, headers);
@@ -42502,7 +42805,7 @@ async function handleRequest(req, res, host = HOST) {
     }
     const webapp2 = getWebapp();
     const root = webapp2 + sep;
-    const file2 = normalize(join4(webapp2, decodeURIComponent(url2.pathname)));
+    const file2 = normalize(join6(webapp2, decodeURIComponent(url2.pathname)));
     if (!file2.startsWith(root)) {
       res.writeHead(403, headers);
       return res.end();
@@ -42574,7 +42877,7 @@ var init_server3 = __esm({
     };
     ASSETS = assetPath.brandDir;
     BRAND = {
-      "/favicon.ico": [join4(ASSETS, "favicon.ico"), MIME[".ico"]],
+      "/favicon.ico": [join6(ASSETS, "favicon.ico"), MIME[".ico"]],
       "/diagent-brand.css": [assetPath.webBrand("brand.css"), MIME[".css"]],
       "/images/manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
       "/diagent-manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
@@ -42593,9 +42896,10 @@ var init_server3 = __esm({
 
 // apps/daemon/src/daemon.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join5, resolve as resolve4 } from "node:path";
+import { createHash as createHash3, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
+import { chmodSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync4, realpathSync, renameSync as renameSync3, rmdirSync, statSync, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join7, resolve as resolve4 } from "node:path";
 import { createServer as createHttp } from "node:http";
 import { createServer as createNet } from "node:net";
 function canonFile(file2) {
@@ -42604,9 +42908,27 @@ function canonFile(file2) {
   if (!/\.(drawio|dio)$/i.test(file2)) throw new Error(`file must end in .drawio or .dio: ${file2}`);
   const abs = resolve4(file2);
   try {
-    return join5(realpathSync(dirname3(abs)), basename(abs));
+    return join7(realpathSync(dirname3(abs)), basename(abs));
   } catch {
     return abs;
+  }
+}
+function exportPath(file2, format, out) {
+  if (out === void 0 || out === null || out === "") return file2.replace(/\.(drawio|dio)$/i, `.${format}`);
+  if (typeof out !== "string" || !isAbsolute3(out)) throw new Error("out must be an absolute path");
+  if (!out.toLowerCase().endsWith(`.${format}`)) throw new Error(`out must end in .${format}`);
+  return resolve4(out);
+}
+async function writeAtomic(path, data) {
+  await mkdir(dirname3(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, data);
+  try {
+    await rename(tmp, path);
+  } catch (e) {
+    await unlink(tmp).catch(() => {
+    });
+    throw e;
   }
 }
 function pidAlive2(pid) {
@@ -42642,7 +42964,7 @@ function acquireLock(path) {
   const mutex = `${path}.takeover`;
   const st = startTime2(process.pid);
   const tmp = `${path}.${process.pid}`;
-  writeFileSync(tmp, st ? `${process.pid} ${st}` : String(process.pid), { mode: 384 });
+  writeFileSync3(tmp, st ? `${process.pid} ${st}` : String(process.pid), { mode: 384 });
   try {
     for (let i = 0; i < 100; i++) {
       try {
@@ -42653,13 +42975,13 @@ function acquireLock(path) {
       }
       let held;
       try {
-        held = readFileSync2(path, "utf8");
+        held = readFileSync4(path, "utf8");
       } catch {
         continue;
       }
       if (lockHolderAlive2(held)) return false;
       try {
-        mkdirSync2(mutex);
+        mkdirSync4(mutex);
       } catch (e) {
         if (e.code !== "EEXIST") throw e;
         try {
@@ -42670,8 +42992,8 @@ function acquireLock(path) {
         continue;
       }
       try {
-        if (lockHolderAlive2(readFileSync2(path, "utf8"))) return false;
-        unlinkSync(path);
+        if (lockHolderAlive2(readFileSync4(path, "utf8"))) return false;
+        unlinkSync3(path);
       } catch {
       } finally {
         rmdirSync(mutex);
@@ -42680,14 +43002,14 @@ function acquireLock(path) {
     return false;
   } finally {
     try {
-      unlinkSync(tmp);
+      unlinkSync3(tmp);
     } catch {
     }
   }
 }
 async function startDaemon(opts) {
   const dir = runDir2(opts.home);
-  mkdirSync2(dir, { recursive: true, mode: 448 });
+  mkdirSync4(dir, { recursive: true, mode: 448 });
   const lock = lockPath(opts.home);
   const sock = socketPath(opts.home);
   if (!acquireLock(lock)) return null;
@@ -42696,13 +43018,13 @@ async function startDaemon(opts) {
     engine = typeof opts.engine === "function" ? await opts.engine() : opts.engine;
   } catch (e) {
     try {
-      unlinkSync(lock);
+      unlinkSync3(lock);
     } catch {
     }
     throw e;
   }
   const token = randomBytes3(32).toString("hex");
-  writeFileSync(tokenPath(opts.home), token, { mode: 384 });
+  writeFileSync3(tokenPath(opts.home), token, { mode: 384 });
   chmodSync(tokenPath(opts.home), 384);
   const queues = /* @__PURE__ */ new Map();
   const serial = (file2, fn) => {
@@ -42724,9 +43046,45 @@ async function startDaemon(opts) {
     hub.touchAgent(key);
     hub.watch(file2);
   };
-  const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 6e5, onActivity: () => bump() });
+  const history = createHistory(historyDir(opts.home));
+  const recordVersion = (file2, meta3) => {
+    try {
+      return history.record(file2, readFileSync4(file2, "utf8"), meta3);
+    } catch {
+      return null;
+    }
+  };
+  const hub = createHub({
+    engine,
+    serial,
+    agentTtlMs: opts.agentTtlMs ?? 6e5,
+    onActivity: () => bump(),
+    store: createStateStore(stateDir(opts.home)),
+    // The content as first seen is version 1, so whatever the agent does can be undone back to it.
+    onWatch: (file2) => {
+      if (history.list(file2).length === 0) recordVersion(file2, { author: "disk", summary: "as found on disk" });
+    },
+    onSaved: (file2, author) => {
+      recordVersion(file2, { author, summary: author === "tab" ? "edited in the editor" : "changed on disk" });
+    }
+  });
   const codes = /* @__PURE__ */ new Map();
+  const sessionsFile = join7(dir, "sessions.json");
+  const sha = (v) => createHash3("sha256").update(v).digest("hex");
   const cookies = /* @__PURE__ */ new Set();
+  try {
+    for (const h of JSON.parse(readFileSync4(sessionsFile, "utf8"))) if (typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) cookies.add(h);
+  } catch {
+  }
+  const addCookie = (sid) => {
+    cookies.add(sha(sid));
+    while (cookies.size > 200) cookies.delete(cookies.values().next().value);
+    try {
+      writeFileSync3(`${sessionsFile}.tmp`, JSON.stringify([...cookies]), { mode: 384 });
+      renameSync3(`${sessionsFile}.tmp`, sessionsFile);
+    } catch {
+    }
+  };
   let idleTimer;
   let closing = false;
   const bump = () => {
@@ -42760,6 +43118,10 @@ async function startDaemon(opts) {
             () => engine.applyPatch(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) })
           )
         );
+        if (res.ok) {
+          const v = recordVersion(patch.file, { author: "agent", client: typeof params.client === "string" ? params.client : void 0, summary: patchSummary(params).summary });
+          if (v) return { ...res, version: v.v };
+        }
         return res;
       }
       case "openUrl":
@@ -42769,10 +43131,21 @@ async function startDaemon(opts) {
         touch(params.session, file2);
         return serial(file2, () => engine.getSpec(file2));
       }
+      case "getSelection": {
+        const file2 = fileOf(params);
+        touch(params.session, file2);
+        const sel = hub.selection(file2);
+        if (sel.ids.length === 0) return { file: file2, ...sel, cells: [] };
+        const spec = await serial(file2, () => engine.getSpec(file2));
+        const page = spec.pages.find((p) => p.id === sel.page) ?? spec.pages[0];
+        const want = new Set(sel.ids);
+        const cells = [...(page?.nodes ?? []).map((n) => ({ kind: "node", ...n })), ...(page?.edges ?? []).map((e) => ({ kind: "edge", ...e }))].filter((c) => want.has(c.id));
+        return { file: file2, ...sel, cells };
+      }
       case "addNote": {
         const file2 = fileOf(params);
         touch(params.session, file2);
-        return hub.addNote(file2, params.text, params.ids, params.level);
+        return hub.addNote(file2, params.text, params.ids, params.level, params.request);
       }
       case "clearNotes": {
         const file2 = fileOf(params);
@@ -42782,8 +43155,67 @@ async function startDaemon(opts) {
       case "screenshot": {
         const file2 = fileOf(params);
         touch(params.session, file2);
-        const png = await serial(file2, () => engine.screenshot(file2));
+        const page = typeof params.page === "string" ? params.page : void 0;
+        const png = await serial(file2, () => engine.screenshot(file2, { page, labels: params.labels === true }));
         return { png: png.toString("base64") };
+      }
+      case "export": {
+        const file2 = fileOf(params);
+        touch(params.session, file2);
+        const format = params.format;
+        if (format !== "svg" && format !== "png" && format !== "pdf") throw new Error('format must be "svg", "png" or "pdf"');
+        const out = exportPath(file2, format, params.out);
+        const scale = params.scale === void 0 ? 1 : Number(params.scale);
+        if (!(scale >= 1 && scale <= 4)) throw new Error("scale must be between 1 and 4");
+        const page = typeof params.page === "string" ? params.page : void 0;
+        const data = await serial(file2, () => engine.export(file2, { format, page, scale }));
+        await writeAtomic(out, data);
+        return { out, format, bytes: data.length };
+      }
+      case "getRequests": {
+        const file2 = params.file === void 0 || params.file === null ? null : fileOf(params);
+        if (file2) touch(params.session, file2);
+        else if (typeof params.session === "string") hub.touchAgent(params.session);
+        return { requests: hub.takeRequests(file2, params.peek === true) };
+      }
+      case "listVersions": {
+        const file2 = fileOf(params);
+        touch(params.session, file2);
+        const vs = history.list(file2);
+        return { file: file2, versions: vs.slice(-50).reverse().map(({ sha: sha2, ...v }) => v), total: vs.length };
+      }
+      case "diffVersions": {
+        const file2 = fileOf(params);
+        touch(params.session, file2);
+        if (!engine.diffXml) throw new Error("version diffs need the drawio engine");
+        const latest = history.latest(file2);
+        if (!latest) throw new Error(`no versions of ${file2} yet`);
+        const from = Number(params.from), to = params.to === void 0 ? latest.v : Number(params.to);
+        if (!Number.isInteger(from) || !Number.isInteger(to)) throw new Error("from and to must be version numbers");
+        const d2 = await engine.diffXml(history.text(file2, from), history.text(file2, to));
+        return { file: file2, from, to, ...d2 };
+      }
+      case "restoreVersion": {
+        const file2 = fileOf(params);
+        touch(params.session, file2);
+        const v = Number(params.version);
+        if (!Number.isInteger(v)) throw new Error("version must be a version number");
+        const xml = history.text(file2, v);
+        if (!engine.sync) throw new Error("restore needs the drawio engine");
+        return serial(file2, async () => {
+          await engine.sync.replace(file2, xml);
+          await hub.afterMutation(file2, { source: "agent" });
+          const nv = recordVersion(file2, { author: "restore", client: typeof params.client === "string" ? params.client : void 0, summary: `restored version ${v}` });
+          return { ok: true, restored: v, version: nv?.v ?? history.latest(file2)?.v ?? null };
+        });
+      }
+      case "searchShapes": {
+        const query = typeof params?.query === "string" ? params.query.trim() : "";
+        if (!query || query.length > 200) throw new Error("query is required, at most 200 characters");
+        const limit = params.limit === void 0 ? 10 : Number(params.limit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("limit must be an integer from 1 to 50");
+        if (typeof params.session === "string") hub.touchAgent(params.session);
+        return { results: await engine.searchShapes(query, limit) };
       }
       case "session.status": {
         const key = typeof params?.session === "string" && params.session ? params.session : "default";
@@ -42798,6 +43230,12 @@ async function startDaemon(opts) {
     getSpec: "get_diagram",
     patch: "patch_diagram",
     screenshot: "screenshot",
+    getSelection: "get_selection",
+    export: "export_diagram",
+    listVersions: "list_versions",
+    diffVersions: "diff_versions",
+    restoreVersion: "restore_version",
+    getRequests: "get_requests",
     addNote: "add_note",
     clearNotes: "clear_notes",
     openUrl: "open_in_editor"
@@ -42807,6 +43245,9 @@ async function startDaemon(opts) {
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
     if (method === "clearNotes") return { summary: "clear all notes" };
     if (method === "openUrl") return { summary: "one-time link" };
+    if (method === "diffVersions") return { summary: `version ${Number(params?.from)} to ${params?.to === void 0 ? "latest" : Number(params.to)}` };
+    if (method === "restoreVersion") return { summary: `restore version ${Number(params?.version)}` };
+    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
     return { summary: "" };
   }
   async function handle(msg) {
@@ -42830,6 +43271,10 @@ async function startDaemon(opts) {
         const pages = result?.pages ?? [];
         const n = (k) => pages.reduce((t, p) => t + (p?.[k]?.length ?? 0), 0);
         finish?.({ ok: true, summary: `${n("nodes")} nodes, ${n("edges")} edges` });
+      } else if (msg.method === "getRequests") {
+        finish?.({ ok: true, summary: `${result.requests.length} request${result.requests.length === 1 ? "" : "s"}`, ids: result.requests.flatMap((r) => r.ids) });
+      } else if (msg.method === "getSelection") {
+        finish?.({ ok: true, summary: result.tabs === 0 ? "no tab open" : `${result.ids.length} selected`, ids: result.ids });
       } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
       else finish?.({ ok: true });
       return JSON.stringify({ id: msg.id, result });
@@ -42866,7 +43311,7 @@ async function startDaemon(opts) {
     });
   });
   try {
-    unlinkSync(sock);
+    unlinkSync3(sock);
   } catch {
   }
   const oldMask = process.umask(127);
@@ -42897,7 +43342,8 @@ async function startDaemon(opts) {
     const given = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
     const g = Buffer.from(given);
     if (g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf)) return 200;
-    return origin !== void 0 && cookies.has(cookieValue(req)) ? 200 : 401;
+    const cv = cookieValue(req);
+    return origin !== void 0 && cv !== "" && cookies.has(sha(cv)) ? 200 : 401;
   };
   const isApi = (path) => path === "/health" || path === "/rpc" || path === "/sync";
   function handleOpen(req, res) {
@@ -42909,7 +43355,7 @@ async function startDaemon(opts) {
       return;
     }
     const sid = randomBytes3(24).toString("hex");
-    cookies.add(sid);
+    addCookie(sid);
     res.writeHead(302, {
       "set-cookie": `${cookieName()}=${sid}; HttpOnly; SameSite=Strict; Path=/`,
       location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}`,
@@ -43009,7 +43455,7 @@ Connection: close\r
     await engine.close?.().catch(() => {
     });
     for (const f of [sock, lock]) try {
-      unlinkSync(f);
+      unlinkSync3(f);
     } catch {
     }
     throw e;
@@ -43030,7 +43476,7 @@ Connection: close\r
     await engine.close?.().catch(() => {
     });
     for (const f of [sock, lock]) try {
-      unlinkSync(f);
+      unlinkSync3(f);
     } catch {
     }
   }
@@ -43052,6 +43498,8 @@ var init_daemon = __esm({
     init_wrapper();
     init_src();
     init_paths();
+    init_history();
+    init_state();
     init_activity();
     init_sync_hub();
     await init_server3();
@@ -43107,25 +43555,33 @@ var init_engine_api = __esm({
       async screenshot(_file2) {
         return PNG_1X1;
       }
+      async searchShapes(query, limit) {
+        const all = [{ title: "Lambda", style: { shape: "mxgraph.aws4.resourceIcon", resIcon: "mxgraph.aws4.lambda" }, w: 78, h: 78 }];
+        return all.filter((s) => s.title.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
+      }
+      async export(_file2, opts) {
+        if (opts.format === "png") return PNG_1X1;
+        return Buffer.from(opts.format === "svg" ? '<svg xmlns="http://www.w3.org/2000/svg"/>' : "%PDF-1.4\n%%EOF\n");
+      }
     };
   }
 });
 
 // apps/daemon/src/drawio.ts
-import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, rmSync, renameSync, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { createHash as createHash4 } from "node:crypto";
+import { createWriteStream, existsSync, mkdirSync as mkdirSync5, readFileSync as readFileSync5, rmSync, renameSync as renameSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join6, resolve as resolve5, sep as sep2 } from "node:path";
+import { dirname as dirname4, join as join8, resolve as resolve5, sep as sep2 } from "node:path";
 import { inflateRawSync } from "node:zlib";
 function dataDir() {
-  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join6(homedir3(), ".diagent");
+  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join8(homedir3(), ".diagent");
 }
 function webappOf(dir) {
-  for (const d2 of [join6(dir, "src/main/webapp"), dir]) if (existsSync(join6(d2, "index.html"))) return d2;
+  for (const d2 of [join8(dir, "src/main/webapp"), dir]) if (existsSync(join8(d2, "index.html"))) return d2;
   return null;
 }
 function extractWebapp(zipFile, outDir) {
-  const buf = readFileSync3(zipFile);
+  const buf = readFileSync5(zipFile);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
     if (buf.readUInt32LE(i) === 101010256) {
@@ -43153,8 +43609,8 @@ function extractWebapp(zipFile, outDir) {
     const raw = buf.subarray(dataStart, dataStart + csize);
     const out = method === 0 ? raw : method === 8 ? inflateRawSync(raw) : null;
     if (!out) throw new DrawioError(`draw.war uses an unsupported zip method for ${name}`);
-    mkdirSync3(dirname4(target), { recursive: true });
-    writeFileSync2(target, out);
+    mkdirSync5(dirname4(target), { recursive: true });
+    writeFileSync4(target, out);
     files++;
   }
   return files;
@@ -43171,7 +43627,7 @@ async function download(url2, file2, expectedSha, onProgress) {
     const res = await fetch(url2, { signal: ctl.signal });
     if (!res.ok || !res.body) throw new DrawioError(`HTTP ${res.status} from ${url2}`);
     const total = Number(res.headers.get("content-length")) || DRAWIO_BYTES;
-    const hash2 = createHash("sha256");
+    const hash2 = createHash4("sha256");
     const out = createWriteStream(file2);
     let got = 0, lastReport = 0;
     for await (const chunk of res.body) {
@@ -43195,18 +43651,18 @@ async function installDrawio(dest, onProgress = () => {
 }) {
   if (isReady(dest)) return;
   const base = dirname4(dest);
-  mkdirSync3(base, { recursive: true });
-  const lock = join6(base, `.lock-${DRAWIO_VERSION}`);
+  mkdirSync5(base, { recursive: true });
+  const lock = join8(base, `.lock-${DRAWIO_VERSION}`);
   for (; ; ) {
     try {
-      mkdirSync3(lock);
-      writeFileSync2(join6(lock, "pid"), String(process.pid));
+      mkdirSync5(lock);
+      writeFileSync4(join8(lock, "pid"), String(process.pid));
       break;
     } catch (e) {
       if (e?.code !== "EEXIST") throw e;
       let holder = 0;
       try {
-        holder = Number(readFileSync3(join6(lock, "pid"), "utf8"));
+        holder = Number(readFileSync5(join8(lock, "pid"), "utf8"));
       } catch {
       }
       const age = (() => {
@@ -43225,16 +43681,16 @@ async function installDrawio(dest, onProgress = () => {
       if (isReady(dest)) return;
     }
   }
-  const tmp = join6(base, `.tmp-${DRAWIO_VERSION}-${process.pid}`);
+  const tmp = join8(base, `.tmp-${DRAWIO_VERSION}-${process.pid}`);
   try {
     if (isReady(dest)) return;
     rmSync(tmp, { recursive: true, force: true });
-    mkdirSync3(tmp, { recursive: true });
+    mkdirSync5(tmp, { recursive: true });
     const url2 = process.env.DIAGENT_DRAWIO_URL ?? DRAWIO_URL;
     const sha = process.env.DIAGENT_DRAWIO_SHA256 ?? DRAWIO_SHA256;
     onProgress(`downloading draw.io ${DRAWIO_VERSION} (about 55 MB, first run only)`);
     try {
-      await download(url2, join6(tmp, "draw.war"), sha, onProgress);
+      await download(url2, join8(tmp, "draw.war"), sha, onProgress);
     } catch (e) {
       if (e instanceof DrawioError) throw e;
       const why = e?.name === "AbortError" ? "the connection stalled for 30 seconds" : e?.cause?.code ?? e?.cause?.errors?.[0]?.code ?? e?.message ?? String(e);
@@ -43243,11 +43699,11 @@ async function installDrawio(dest, onProgress = () => {
       );
     }
     onProgress(`unpacking draw.io ${DRAWIO_VERSION}`);
-    const webapp2 = join6(tmp, "webapp");
-    extractWebapp(join6(tmp, "draw.war"), webapp2);
+    const webapp2 = join8(tmp, "webapp");
+    extractWebapp(join8(tmp, "draw.war"), webapp2);
     if (!isReady(webapp2)) throw new DrawioError("draw.war has no webapp (index.html or js/app.min.js is missing)");
     rmSync(dest, { recursive: true, force: true });
-    renameSync(webapp2, dest);
+    renameSync4(webapp2, dest);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(lock, { recursive: true, force: true });
@@ -43276,8 +43732,8 @@ var init_drawio = __esm({
     DRAWIO_BYTES = 54537157;
     DrawioError = class extends Error {
     };
-    drawioDir = (data = dataDir()) => join6(data, "drawio", DRAWIO_VERSION);
-    isReady = (dest) => existsSync(join6(dest, "js/app.min.js")) && existsSync(join6(dest, "index.html"));
+    drawioDir = (data = dataDir()) => join8(data, "drawio", DRAWIO_VERSION);
+    isReady = (dest) => existsSync(join8(dest, "js/app.min.js")) && existsSync(join8(dest, "index.html"));
     pidAlive3 = (pid) => {
       try {
         process.kill(pid, 0);
@@ -43293,11 +43749,11 @@ var init_drawio = __esm({
 // apps/daemon/src/chrome.ts
 import { accessSync, constants } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { delimiter, join as join7 } from "node:path";
+import { delimiter, join as join9 } from "node:path";
 function findChrome() {
   const home = homedir4();
-  const fixed = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join7(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")] : ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
-  const onPath = process.platform === "darwin" ? [] : (process.env.PATH ?? "").split(delimiter).flatMap((d2) => ["google-chrome", "google-chrome-stable"].map((n) => join7(d2, n)));
+  const fixed = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join9(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")] : ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
+  const onPath = process.platform === "darwin" ? [] : (process.env.PATH ?? "").split(delimiter).flatMap((d2) => ["google-chrome", "google-chrome-stable"].map((n) => join9(d2, n)));
   for (const p of [...fixed, ...onPath]) {
     try {
       accessSync(p, constants.X_OK);
@@ -43321,18 +43777,18 @@ var init_chrome = __esm({
 });
 
 // apps/daemon/src/status.ts
-import { mkdirSync as mkdirSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join8 } from "node:path";
+import { mkdirSync as mkdirSync6, unlinkSync as unlinkSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join10 } from "node:path";
 function writeStatus(home, state, message) {
   try {
-    mkdirSync4(runDir2(home), { recursive: true, mode: 448 });
-    writeFileSync3(statusPath(home), JSON.stringify({ state, message, at: Date.now() }), { mode: 384 });
+    mkdirSync6(runDir2(home), { recursive: true, mode: 448 });
+    writeFileSync5(statusPath(home), JSON.stringify({ state, message, at: Date.now() }), { mode: 384 });
   } catch {
   }
 }
 function clearStatus(home) {
   try {
-    unlinkSync2(statusPath(home));
+    unlinkSync4(statusPath(home));
   } catch {
   }
 }
@@ -43341,7 +43797,7 @@ var init_status = __esm({
   "apps/daemon/src/status.ts"() {
     "use strict";
     init_paths();
-    statusPath = (home) => join8(runDir2(home), "status.json");
+    statusPath = (home) => join10(runDir2(home), "status.json");
   }
 });
 
@@ -43352,9 +43808,9 @@ __export(engine_exports, {
   createEngine: () => createEngine
 });
 import { createServer as createServer2 } from "node:http";
-import { readFile as readFile2, open as openFile, rename, mkdir, unlink } from "node:fs/promises";
+import { readFile as readFile2, open as openFile, rename as rename2, mkdir as mkdir2, unlink as unlink2 } from "node:fs/promises";
 import { existsSync as existsSync2, statSync as statSync3, createReadStream } from "node:fs";
-import { dirname as dirname5, extname as extname2, join as join9, resolve as resolve6, sep as sep3 } from "node:path";
+import { dirname as dirname5, extname as extname2, join as join11, resolve as resolve6, sep as sep3 } from "node:path";
 import { chromium } from "playwright-core";
 async function createEngine(opts = {}) {
   const engine = new Engine({ port: 0, ...opts });
@@ -43369,7 +43825,8 @@ async function createEngine(opts = {}) {
     takeDiff: (file2) => engine.takeDiff(file2),
     applyDiff: (file2, diff) => engine.applyPagesDiff(file2, diff),
     reloadIfChanged: (file2) => engine.reloadIfChanged(file2),
-    save: (file2) => engine.save(file2)
+    save: (file2) => engine.save(file2),
+    replace: (file2, xml) => engine.replace(file2, xml)
   };
   return {
     async applyPatch(p, hooks) {
@@ -43378,12 +43835,15 @@ async function createEngine(opts = {}) {
       return r;
     },
     getSpec: (file2) => engine.getSpec(file2),
-    screenshot: (file2) => engine.screenshot(file2),
+    screenshot: (file2, opts2) => engine.screenshot(file2, opts2),
+    export: (file2, opts2) => engine.export(file2, opts2),
+    searchShapes: (query, limit) => engine.searchShapes(query, limit),
+    diffXml: (a, b) => engine.diffXml(a, b),
     sync,
     close: () => engine.close()
   };
 }
-var URL_PARAMS, BLANK, MIME2, CAPTURE_UI, Engine;
+var URL_PARAMS, BLANK, MIME2, CAPTURE_UI, LABEL_IDS, Engine;
 var init_engine = __esm({
   "apps/daemon/src/engine.ts"() {
     "use strict";
@@ -43424,6 +43884,36 @@ var init_engine = __esm({
     },
   });
 })();`;
+    LABEL_IDS = `((edges) => {
+  const svg = document.querySelector("svg");
+  const NS = "http://www.w3.org/2000/svg";
+  const layer = document.createElementNS(NS, "g");
+  svg.appendChild(layer); // attached first: text length is only measured on rendered text
+  const seen = new Set();
+  for (const g of svg.querySelectorAll("g[data-cell-id]")) {
+    const id = g.getAttribute("data-cell-id");
+    if (id === "0" || id === "1" || seen.has(id)) continue;
+    const shape = g.firstElementChild;
+    if (!shape || shape.getAttribute("data-cell-id")) continue; // a layer or group wrapper: its children get labels
+    let b;
+    try { b = shape.getBBox(); } catch { continue; }
+    if (!b || (b.width === 0 && b.height === 0)) continue;
+    seen.add(id);
+    const edge = edges.includes(id);
+    const x = edge ? b.x + b.width / 2 : b.x, y = edge ? b.y + b.height / 2 : b.y;
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", String(x + 3)); t.setAttribute("y", String(y + 11));
+    t.setAttribute("font-family", "Menlo, monospace"); t.setAttribute("font-size", "10"); t.setAttribute("fill", "#ffffff");
+    t.textContent = id;
+    layer.appendChild(t);
+    const w = t.getComputedTextLength() + 6;
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", String(x)); r.setAttribute("y", String(y)); r.setAttribute("width", String(w)); r.setAttribute("height", "14");
+    r.setAttribute("rx", "2"); r.setAttribute("fill", edge ? "#7a3cff" : "#d1495b"); r.setAttribute("fill-opacity", "0.9");
+    layer.insertBefore(r, t);
+  }
+  return seen.size;
+})`;
     Engine = class {
       server;
       browser;
@@ -43465,7 +43955,7 @@ var init_engine = __esm({
             res.statusCode = 400;
             return res.end();
           }
-          const file2 = resolve6(join9(root, path === "/" ? "index.html" : path));
+          const file2 = resolve6(join11(root, path === "/" ? "index.html" : path));
           if (!file2.startsWith(root + sep3) || !existsSync2(file2) || statSync3(file2).isDirectory()) {
             res.statusCode = 404;
             return res.end();
@@ -43492,10 +43982,9 @@ var init_engine = __esm({
         this.syncSource = await readFile2(assetPath.engineSync, "utf8");
         this.startupMs = performance.now() - t0;
       }
-      /** Opens a file in its own engine page. The .drawio on disk is the source of truth. */
-      async open(file2) {
+      // A drawio page with the bridge and the sync script loaded, no file yet.
+      async enginePage() {
         if (!this.context) await this.start();
-        await this.close1(file2);
         const page = await this.context.newPage();
         try {
           page.on("pageerror", (e) => console.error("[drawio pageerror]", e.message));
@@ -43508,6 +43997,42 @@ var init_engine = __esm({
           );
           await page.addScriptTag({ content: this.bridgeSource });
           await page.addScriptTag({ content: this.syncSource });
+          return page;
+        } catch (e) {
+          await page.close().catch(() => {
+          });
+          throw e;
+        }
+      }
+      // A page of its own for work tied to no file (shape search, version diffs).
+      scratchPage;
+      scratch() {
+        this.scratchPage ??= this.enginePage().catch((e) => {
+          this.scratchPage = void 0;
+          throw e;
+        });
+        return this.scratchPage;
+      }
+      /** drawio's built-in shape search. */
+      async searchShapes(query, limit) {
+        return (await this.scratch()).evaluate(([q, n]) => window.diagent.searchShapes(q, n), [query, limit]);
+      }
+      /** Semantic diff of two drawio file texts (see bridge diffXml). */
+      async diffXml(a, b) {
+        return (await this.scratch()).evaluate(([x, y]) => window.diagent.diffXml(x, y), [a, b]);
+      }
+      /** Replaces the whole content of a file (restore of a version): engine page, then disk. The tabs get a full resync. */
+      async replace(file2, xml) {
+        const p = await this.pageFor(file2);
+        await p.evaluate((x) => window.diagentSync.load(x), xml);
+        this.reloaded.add(file2);
+        await this.save(file2);
+      }
+      /** Opens a file in its own engine page. The .drawio on disk is the source of truth. */
+      async open(file2) {
+        await this.close1(file2);
+        const page = await this.enginePage();
+        try {
           const text2 = await this.readDisk(file2);
           await page.evaluate((x) => {
             window.diagent.loadXml(x);
@@ -43524,15 +44049,18 @@ var init_engine = __esm({
       async readDisk(file2) {
         return readFile2(file2, "utf8").catch(() => null);
       }
-      /** Reloads the engine page when the file on disk is not what the engine last read or wrote. Returns true when it reloaded.
+      /** Reloads the engine page when the file on disk is not what the engine last read or wrote. Returns true when it reloaded,
+       *  "merged" when unsaved engine changes were kept and the disk change patched in (the result still needs a save).
        *  Throws (and keeps the engine content) when the new content is not a drawio file. */
       async reloadIfChanged(file2) {
         const page = this.pages.get(file2);
         if (!page) return false;
         const text2 = await this.readDisk(file2);
         if (text2 === null || text2 === this.disk.get(file2)) return false;
-        await page.evaluate((x) => window.diagentSync.load(x), text2.trim() === "" ? BLANK : text2);
+        const base = this.disk.get(file2) ?? null;
+        const r = await page.evaluate(([x, b]) => window.diagentSync.load(x, b), [text2.trim() === "" ? BLANK : text2, base && base.trim() !== "" ? base : null]);
         this.disk.set(file2, text2);
+        if (r.merged) return "merged";
         this.reloaded.add(file2);
         return true;
       }
@@ -43568,16 +44096,34 @@ var init_engine = __esm({
         const spec = await p.evaluate(() => window.diagent.getSpec());
         return { ...spec, file: file2 };
       }
-      /** PNG of the current page, rendered by the browser from the engine's SVG export. */
-      async screenshot(file2) {
+      /** PNG of a page (default: the first), rendered by the browser from the engine's SVG export. */
+      async screenshot(file2, opts = {}) {
+        return await this.export(file2, { format: "png", page: opts.page, labels: opts.labels });
+      }
+      /** SVG (with the file embedded, editable in drawio), PNG or PDF of one page. */
+      async export(file2, opts) {
         const p = await this.pageFor(file2);
-        const svg = await p.evaluate(() => window.diagent.snapshot());
-        const page = await this.context.newPage();
+        const svg = await p.evaluate(([page2, embed]) => window.diagent.snapshot(page2, embed), [opts.page ?? null, opts.format === "svg"]);
+        let edges = [];
+        if (opts.labels) {
+          const spec = await this.getSpec(file2);
+          edges = (opts.page ? spec.pages.find((x) => x.id === opts.page) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
+        }
+        if (opts.format === "svg") return Buffer.from(svg, "utf8");
+        const scale = opts.scale ?? 1;
+        const ctx = scale === 1 ? this.context : await this.browser.newContext({ deviceScaleFactor: scale });
+        const page = await ctx.newPage();
         try {
-          await page.setContent(`<!doctype html><body style="margin:0;background:#fff">${svg}</body>`);
-          return await page.locator("svg").first().screenshot();
+          await page.setContent(`<!doctype html><html><head><style>@page{margin:0}html,body{margin:0;background:#fff}svg{display:block}</style></head><body>${svg}</body></html>`);
+          if (opts.labels) await page.evaluate(`(${LABEL_IDS})(${JSON.stringify(edges)})`);
+          const el = page.locator("svg").first();
+          if (opts.format === "png") return await el.screenshot();
+          const box = await el.boundingBox();
+          return await page.pdf({ width: `${Math.ceil(box.width)}px`, height: `${Math.ceil(box.height)}px`, printBackground: true, pageRanges: "1" });
         } finally {
           await page.close().catch(() => {
+          });
+          if (ctx !== this.context) await ctx.close().catch(() => {
           });
         }
       }
@@ -43587,7 +44133,7 @@ var init_engine = __esm({
         const p = await this.pageFor(file2, false);
         if (await this.readDisk(file2) !== this.disk.get(file2)) throw new Error(`${file2} changed on disk, not saved`);
         const xml = await p.evaluate(() => window.diagent.exportXml());
-        await mkdir(dirname5(file2), { recursive: true });
+        await mkdir2(dirname5(file2), { recursive: true });
         const tmp = `${file2}.${process.pid}.tmp`;
         const fh = await openFile(tmp, "w");
         try {
@@ -43597,9 +44143,9 @@ var init_engine = __esm({
           await fh.close();
         }
         try {
-          await rename(tmp, file2);
+          await rename2(tmp, file2);
         } catch (e) {
-          await unlink(tmp).catch(() => {
+          await unlink2(tmp).catch(() => {
           });
           throw e;
         }
@@ -43618,6 +44164,7 @@ var init_engine = __esm({
         await new Promise((ok) => server2 ? server2.close(() => ok()) : ok());
         this.pages.clear();
         this.disk.clear();
+        this.scratchPage = void 0;
         this.browser = this.context = this.server = void 0;
       }
       async close1(file2) {
@@ -43699,11 +44246,11 @@ var doctor_exports = {};
 __export(doctor_exports, {
   doctor: () => doctor
 });
-import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync6 } from "node:fs";
 import { createRequire } from "node:module";
 import { connect as connect2 } from "node:net";
 import { homedir as homedir5 } from "node:os";
-import { join as join10 } from "node:path";
+import { join as join12 } from "node:path";
 async function doctor() {
   let bad = 0;
   const line = (tag, text2) => {
@@ -43713,7 +44260,7 @@ async function doctor() {
   const major = Number(process.versions.node.split(".")[0]);
   major >= MIN_NODE ? line("ok", `Node ${process.versions.node}`) : line("FAIL", `Node ${process.versions.node} is too old; Diagent needs Node ${MIN_NODE} or newer (https://nodejs.org)`);
   try {
-    const v = JSON.parse(readFileSync4(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
+    const v = JSON.parse(readFileSync6(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
     line("ok", `playwright-core ${v}`);
   } catch {
     line("FAIL", "playwright-core is not installed. Claude Code installs it when it installs the plugin (npm must be on PATH). Reinstall the plugin: claude plugin uninstall diagent@diagent && claude plugin install diagent@diagent");
@@ -43736,10 +44283,10 @@ async function doctor() {
     s.once("connect", () => (s.destroy(), res(true)));
     s.once("error", () => res(false));
   });
-  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join10(homedir5(), ".diagent")})`);
+  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join12(homedir5(), ".diagent")})`);
   if (!up && existsSync3(statusPath())) {
     try {
-      const st = JSON.parse(readFileSync4(statusPath(), "utf8"));
+      const st = JSON.parse(readFileSync6(statusPath(), "utf8"));
       line(st.state === "error" ? "FAIL" : "info", `last daemon start: ${st.state}: ${st.message}`);
     } catch {
     }
@@ -43760,7 +44307,7 @@ var init_doctor = __esm({
 });
 
 // apps/daemon/src/diagent.ts
-import { dirname as dirname6, join as join11, sep as sep4 } from "node:path";
+import { dirname as dirname6, join as join13, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 var cmd = process.argv[2];
 var self = fileURLToPath4(import.meta.url);
@@ -43772,7 +44319,7 @@ if (!process.env.DIAGENT_DATA) {
   if (process.env.CLAUDE_PLUGIN_DATA) process.env.DIAGENT_DATA = process.env.CLAUDE_PLUGIN_DATA;
   else if (i > 0 && parts.length === i + 5) {
     const id = `${parts[i + 2]}@${parts[i + 1]}`.replace(/[^A-Za-z0-9_-]/g, "-");
-    process.env.DIAGENT_DATA = join11(parts.slice(0, i).join(sep4) || sep4, "data", id);
+    process.env.DIAGENT_DATA = join13(parts.slice(0, i).join(sep4) || sep4, "data", id);
   }
 }
 if (cmd === "mcp" || cmd === "open") await init_cli().then(() => cli_exports);

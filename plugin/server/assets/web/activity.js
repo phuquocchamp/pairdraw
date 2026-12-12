@@ -6,7 +6,7 @@
 (function () {
   if (!window.diagentSync || !window.diagentHeader) return;
   var S = window.diagentSync;
-  var READS = { get_diagram: true, screenshot: true };
+  var READS = { get_diagram: true, screenshot: true, get_selection: true, export_diagram: true, list_versions: true, diff_versions: true };
   var RED = 'light-dark(#d13438, #f1707b)';
   var MUTED = 'light-dark(var(--secondary-text-color), var(--dark-secondary-text-color))';
 

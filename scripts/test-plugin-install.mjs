@@ -108,7 +108,7 @@ try {
   client = new Client({ name: "plugin-install-test", version: "0" });
   await client.connect(new StdioClientTransport({ command: spec.command, args: spec.args.map(sub), env: serverEnv, cwd: project }));
   const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-  check(JSON.stringify(tools) === JSON.stringify(["add_note", "clear_notes", "get_diagram", "open_in_editor", "patch_diagram", "screenshot"]), `tools: ${tools.join(", ")}`);
+  check(JSON.stringify(tools) === JSON.stringify(["add_note", "clear_notes", "diff_versions", "export_diagram", "get_diagram", "get_requests", "get_selection", "list_versions", "open_in_editor", "patch_diagram", "restore_version", "screenshot", "search_shapes"]), `tools: ${tools.join(", ")}`);
 
   const file = join(project, "flow.drawio");
   const call = (name, a) => client.callTool({ name, arguments: a }, undefined, { timeout: 10 * 60_000 });
