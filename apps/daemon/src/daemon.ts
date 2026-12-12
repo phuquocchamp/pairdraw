@@ -8,7 +8,8 @@ import { createServer as createNet, type Server as NetServer, type Socket } from
 import { WebSocketServer } from "ws";
 import { Patch } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
-import { lockPath, runDir, socketPath, tokenPath } from "./paths.ts";
+import { lockPath, runDir, socketPath, stateDir, tokenPath } from "./paths.ts";
+import { createStateStore } from "./state.ts";
 import { patchSummary } from "./activity.ts";
 import { createHub } from "./sync-hub.ts";
 import { EDITOR_QUERY, handleRequest } from "../../web/src/server.ts";
@@ -197,7 +198,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     hub.watch(file);
   };
 
-  const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump() });
+  const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump(), store: createStateStore(stateDir(opts.home)) });
   const codes = new Map<string, { file: string; exp: number }>();
   const cookies = new Set<string>(); // valid session cookie values
 

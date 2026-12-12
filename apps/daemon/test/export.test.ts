@@ -29,7 +29,7 @@ const node = (id: string, label: string, x: number, y: number) =>
 const page = (id: string, cells: string) =>
   `<diagram id="${id}" name="${id}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram>`;
 const DOC = `<mxfile>${page("p1", node("a", "Alpha", 0, 0) + node("b", "Beta", 200, 0))}${page("p2", node("c", "Second page only", 0, 0))}</mxfile>`;
-const call = async (args: object) => {
+const call = async (args: Record<string, unknown>) => {
   const r: any = await mcp.callTool({ name: "export_diagram", arguments: args });
   return { error: !!r.isError, body: r.isError ? r.content[0].text : JSON.parse(r.content[0].text) };
 };

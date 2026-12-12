@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -181,5 +182,58 @@ describe("daemon recording", () => {
     expect(backlog.map((e) => e.tool)).toEqual(["patch_diagram", "edit", "edit"]);
     for (const t of [t1, t2, t3]) t.ws.close();
     c.close();
+  });
+});
+
+describe("persistence across a daemon restart", () => {
+  it("keeps notes and finished activity of a file, owner-only, and drops malformed saved state", async () => {
+    const home = tempHome();
+    const dir = realpathSync(mkdtempSync(join(realpathSync(tempHome()), "f")));
+    const file = join(dir, "a.drawio");
+    const d1 = (await startDaemon({ engine: syncEngine(), home, httpPort: 0 }))!;
+    const c = await rpc(d1.socketPath);
+    const base = { file, session: "s", client: "claude-code" };
+    await c.call("patch", { ...base, ops: [{ op: "addNode", id: "a", label: "A" }] });
+    await c.call("addNote", { ...base, text: "kept across restarts", ids: ["a"], level: "warning" });
+    c.close();
+    await d1.close(); // flushes the debounced write
+
+    const saved = readdirSync(join(home, "state"));
+    expect(saved).toHaveLength(1);
+    expect(statSync(join(home, "state", saved[0])).mode & 0o777).toBe(0o600);
+
+    const d2 = (await startDaemon({ engine: syncEngine(), home, httpPort: 0 }))!;
+    open.push(d2);
+    const t = await tab(d2, file);
+    const full = t.msgs.find((m) => m.t === "full");
+    expect(full.notes).toMatchObject([{ text: "kept across restarts", ids: ["a"], level: "warning" }]);
+    expect(full.activity.map((e: any) => e.tool)).toEqual(["patch_diagram", "add_note"]);
+    expect(full.activity.every((e: any) => e.pending === false)).toBe(true);
+    t.ws.close();
+
+    // A note added after the restart goes after the saved ones; clear_notes is saved too.
+    const c2 = await rpc(d2.socketPath);
+    expect((await c2.call("addNote", { ...base, text: "second" })).result.count).toBe(2);
+    await c2.call("clearNotes", base);
+    c2.close();
+    await d2.close();
+    open.splice(open.indexOf(d2), 1);
+    const d3 = (await startDaemon({ engine: syncEngine(), home, httpPort: 0 }))!;
+    open.push(d3);
+    const t3 = await tab(d3, file);
+    const full3 = t3.msgs.find((m) => m.t === "full");
+    expect(full3.notes).toEqual([]);
+    expect(full3.activity.map((e: any) => e.tool)).toEqual(["patch_diagram", "add_note", "add_note", "clear_notes"]);
+    t3.ws.close();
+
+    // Garbage in a state file is ignored, not trusted.
+    const stateOf = (f: string) => join(home, "state", createHash("sha256").update(f).digest("hex").slice(0, 32) + ".json");
+    const bad1 = join(dir, "b.drawio"), bad2 = join(dir, "c.drawio");
+    writeFileSync(stateOf(bad1), "{not json");
+    writeFileSync(stateOf(bad2), JSON.stringify({ file: bad2, notes: [{ id: 1, text: {} }, { id: "n", text: "fine", at: 1, ids: [1, "x"] }], activity: "nope" }));
+    const d3c = await rpc(d3.socketPath);
+    expect((await d3c.call("addNote", { file: bad1, text: "ok" })).result.count).toBe(1);
+    expect((await d3c.call("addNote", { file: bad2, text: "ok" })).result.count).toBe(2); // only the well-formed saved note survives
+    d3c.close();
   });
 });

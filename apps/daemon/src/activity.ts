@@ -33,7 +33,7 @@ const cleanIds = (ids: unknown): string[] =>
 export type Begin = { source: Activity["source"]; client?: unknown; session?: unknown; tool: string; summary?: string; ids?: unknown };
 export type Finish = { ok: boolean; error?: unknown; summary?: string; ids?: unknown };
 
-export function createActivity(broadcast: (file: string, msg: object) => void) {
+export function createActivity(broadcast: (file: string, msg: object) => void, onFinish: (file: string) => void = () => {}) {
   const done = new Map<string, Activity[]>(); // finished entries, oldest first
   const open = new Map<string, Map<string, Activity>>(); // in flight
 
@@ -71,13 +71,29 @@ export function createActivity(broadcast: (file: string, msg: object) => void) {
       if (list.length > MAX_ENTRIES) list.splice(0, list.length - MAX_ENTRIES);
       done.set(file, list);
       broadcast(file, { t: "activity", entry: { ...e } });
+      onFinish(file);
     };
   }
 
   // Backlog for a tab's first sync: finished entries then the ones still in flight, oldest first.
   const backlog = (file: string): Activity[] => [...(done.get(file) ?? []), ...(open.get(file)?.values() ?? [])].map((e) => ({ ...e }));
 
-  return { begin, backlog };
+  // Finished entries of a file, for persistence.
+  const finished = (file: string): Activity[] => (done.get(file) ?? []).map((e) => ({ ...e }));
+
+  // Puts saved entries back after a restart, before any new one. Anything not shaped like an entry is dropped.
+  function hydrate(file: string, entries: unknown) {
+    if (!Array.isArray(entries) || done.has(file)) return;
+    const ok = entries.filter((e): e is Activity => !!e && typeof e === "object" && typeof e.id === "string" && typeof e.tool === "string" && typeof e.at === "number");
+    const list = ok.slice(-MAX_ENTRIES).map((e) => ({
+      id: cut(e.id, 32), at: e.at, source: e.source === "tab" ? "tab" as const : "mcp" as const, client: cut(e.client, MAX_NAME), tool: cut(e.tool, MAX_NAME),
+      pending: false, ms: typeof e.ms === "number" ? e.ms : null, ok: typeof e.ok === "boolean" ? e.ok : null, summary: cut(e.summary ?? "", MAX_SUMMARY), ids: cleanIds(e.ids),
+      ...(typeof e.error === "string" ? { error: cut(e.error, MAX_ERROR) } : {}), ...(typeof e.session === "string" ? { session: cut(e.session, MAX_NAME) } : {}),
+    }));
+    if (list.length) done.set(file, list);
+  }
+
+  return { begin, backlog, finished, hydrate };
 }
 
 // "addNode 5, update 3, layout verticalflow": counts per op kind, layout ops by algorithm. Reads raw params, never throws.

@@ -3,6 +3,7 @@ import { unwatchFile, watchFile } from "node:fs";
 import type { WebSocket } from "ws";
 import { createActivity, diffSummary } from "./activity.ts";
 import type { DiffResult, EngineApi } from "./engine-api.ts";
+import type { StateStore } from "./state.ts";
 
 // Live sync between the engine page (the authority) and tab editors.
 //
@@ -30,6 +31,7 @@ export interface HubOptions {
   serial: Serial;
   agentTtlMs: number;
   onActivity: () => void; // resets the daemon idle timer
+  store?: StateStore; // keeps notes and the activity log across daemon restarts
 }
 
 export function createHub(opts: HubOptions) {
@@ -51,7 +53,27 @@ export function createHub(opts: HubOptions) {
   };
   const room = (file: string) => [...(rooms.get(file) ?? [])].filter((c) => c.ready);
   const broadcast = (file: string, msg: object) => room(file).forEach((c) => send(c, msg));
-  const activity = createActivity(broadcast);
+  const store = opts.store;
+  const persist = (file: string) => store?.save(file, () => ({ notes: notes.get(file) ?? [], activity: log.finished(file) }));
+  const log = createActivity(broadcast, persist);
+  const loaded = new Set<string>();
+  // Saved notes and activity come back on the first use of a file after a restart.
+  function load(file: string) {
+    if (!store || loaded.has(file)) return;
+    loaded.add(file);
+    const s = store.load(file);
+    if (!s) return;
+    if (Array.isArray(s.notes) && !notes.has(file)) {
+      const ok = s.notes.filter((n: any): n is Note => !!n && typeof n.id === "string" && typeof n.text === "string" && n.text.length <= MAX_NOTE_TEXT && typeof n.at === "number");
+      const list = ok.slice(-MAX_NOTES).map((n) => ({ id: n.id, text: n.text, ids: Array.isArray(n.ids) ? n.ids.filter((i) => typeof i === "string").slice(0, 100) : [], level: n.level === "warning" ? "warning" as const : "info" as const, at: n.at }));
+      if (list.length) notes.set(file, list);
+    }
+    log.hydrate(file, s.activity);
+  }
+  const activity = {
+    begin: (file: string, b: Parameters<typeof log.begin>[1]) => (load(file), log.begin(file, b)),
+    backlog: (file: string) => (load(file), log.backlog(file)),
+  };
 
   const agentOnline = () => {
     const now = Date.now();
@@ -74,6 +96,7 @@ export function createHub(opts: HubOptions) {
   }
 
   async function fullMsg(file: string, c: Client, reason: string) {
+    load(file);
     const snap = await sync!.snapshot(file);
     return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], activity: activity.backlog(file), agent: agentMsg(file), status: status.get(file) ?? "saved" };
   }
@@ -183,9 +206,11 @@ export function createHub(opts: HubOptions) {
     if (typeof text !== "string" || !text.trim() || text.length > MAX_NOTE_TEXT) throw new Error(`text is required, at most ${MAX_NOTE_TEXT} characters`);
     if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || ids.some((i) => typeof i !== "string"))) throw new Error("ids must be an array of strings");
     if (level !== undefined && level !== "info" && level !== "warning") throw new Error('level must be "info" or "warning"');
+    load(file);
     const note: Note = { id: randomBytes(6).toString("hex"), text, ids: (ids as string[] | undefined) ?? [], level: (level as Note["level"] | undefined) ?? "info", at: Date.now() };
     const list = [...(notes.get(file) ?? []), note].slice(-MAX_NOTES);
     notes.set(file, list);
+    persist(file);
     broadcast(file, { t: "notes", notes: list });
     return { ok: true, id: note.id, count: list.length };
   }
@@ -202,7 +227,9 @@ export function createHub(opts: HubOptions) {
   }
 
   function clearNotes(file: string) {
+    load(file);
     notes.delete(file);
+    persist(file);
     broadcast(file, { t: "notes", notes: [] });
     return { ok: true, count: 0 };
   }
@@ -239,6 +266,7 @@ export function createHub(opts: HubOptions) {
     clients: () => [...rooms.values()].reduce((n, s) => n + s.size, 0),
     close() {
       clearInterval(timer);
+      store?.flush();
       for (const f of watched) unwatchFile(f);
       for (const s of rooms.values()) for (const c of s) c.ws.terminate();
     },
