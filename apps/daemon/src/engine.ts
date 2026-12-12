@@ -150,15 +150,18 @@ export class Engine {
     return readFile(file, "utf8").catch(() => null);
   }
 
-  /** Reloads the engine page when the file on disk is not what the engine last read or wrote. Returns true when it reloaded.
+  /** Reloads the engine page when the file on disk is not what the engine last read or wrote. Returns true when it reloaded,
+   *  "merged" when unsaved engine changes were kept and the disk change patched in (the result still needs a save).
    *  Throws (and keeps the engine content) when the new content is not a drawio file. */
-  async reloadIfChanged(file: string): Promise<boolean> {
+  async reloadIfChanged(file: string): Promise<boolean | "merged"> {
     const page = this.pages.get(file);
     if (!page) return false;
     const text = await this.readDisk(file);
     if (text === null || text === this.disk.get(file)) return false;
-    await page.evaluate((x) => (window as any).diagentSync.load(x), text.trim() === "" ? BLANK : text);
+    const base = this.disk.get(file) ?? null;
+    const r = await page.evaluate(([x, b]) => (window as any).diagentSync.load(x, b), [text.trim() === "" ? BLANK : text, base && base.trim() !== "" ? base : null] as const);
     this.disk.set(file, text);
+    if (r.merged) return "merged"; // the tabs get the merge as an ordinary diff
     this.reloaded.add(file);
     return true;
   }

@@ -17,7 +17,7 @@ export interface EngineSync {
   snapshot(file: string): Promise<{ xml: string; hash: string }>;
   takeDiff(file: string): Promise<DiffResult>;
   applyDiff(file: string, diff: unknown): Promise<DiffResult>;
-  reloadIfChanged(file: string): Promise<boolean>; // throws when the new content is not a drawio file
+  reloadIfChanged(file: string): Promise<boolean | "merged">; // "merged": unsaved changes kept, needs a save; throws when the new content is not a drawio file
   save(file: string): Promise<void>;
 }
 

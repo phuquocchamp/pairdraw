@@ -136,14 +136,17 @@ export function createHub(opts: HubOptions) {
   // Runs in the file's queue. Engine reloads when the file differs from what it last read or wrote.
   async function reload(file: string) {
     if (!sync) return;
+    let r: boolean | "merged";
     try {
-      if (!(await sync.reloadIfChanged(file))) return;
+      r = await sync.reloadIfChanged(file);
+      if (!r) return;
     } catch {
       setStatus(file, "changed-on-disk"); // unparseable external content: keep the engine's, sticky until the next save
       return;
     }
     await afterMutation(file, { source: "external" });
-    setStatus(file, "saved");
+    if (r === "merged") scheduleSettle(file); // the merge holds unsaved tab edits: write it out
+    else setStatus(file, "saved");
   }
 
   function watch(file: string) {
