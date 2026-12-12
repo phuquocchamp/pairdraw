@@ -175,15 +175,32 @@ export class Engine {
     }
   }
 
-  private searchPage?: Promise<Page>;
-  /** drawio's built-in shape search, in a page of its own (no file). */
-  async searchShapes(query: string, limit: number): Promise<{ title: string; style: Record<string, string>; w: number; h: number }[]> {
-    this.searchPage ??= this.enginePage().catch((e) => {
-      this.searchPage = undefined;
+  // A page of its own for work tied to no file (shape search, version diffs).
+  private scratchPage?: Promise<Page>;
+  private scratch(): Promise<Page> {
+    this.scratchPage ??= this.enginePage().catch((e) => {
+      this.scratchPage = undefined;
       throw e;
     });
-    const page = await this.searchPage;
-    return page.evaluate(([q, n]) => (window as any).diagent.searchShapes(q, n), [query, limit] as const);
+    return this.scratchPage;
+  }
+
+  /** drawio's built-in shape search. */
+  async searchShapes(query: string, limit: number): Promise<{ title: string; style: Record<string, string>; w: number; h: number }[]> {
+    return (await this.scratch()).evaluate(([q, n]) => (window as any).diagent.searchShapes(q, n), [query, limit] as const);
+  }
+
+  /** Semantic diff of two drawio file texts (see bridge diffXml). */
+  async diffXml(a: string, b: string): Promise<{ pages: unknown[]; summary: string }> {
+    return (await this.scratch()).evaluate(([x, y]) => (window as any).diagent.diffXml(x, y), [a, b] as const);
+  }
+
+  /** Replaces the whole content of a file (restore of a version): engine page, then disk. The tabs get a full resync. */
+  async replace(file: string, xml: string): Promise<void> {
+    const p = await this.pageFor(file);
+    await p.evaluate((x) => (window as any).diagentSync.load(x), xml);
+    this.reloaded.add(file);
+    await this.save(file);
   }
 
   /** Opens a file in its own engine page. The .drawio on disk is the source of truth. */
@@ -328,7 +345,7 @@ export class Engine {
     await new Promise<void>((ok) => (server ? server.close(() => ok()) : ok()));
     this.pages.clear();
     this.disk.clear();
-    this.searchPage = undefined;
+    this.scratchPage = undefined;
     this.browser = this.context = this.server = undefined;
   }
 
@@ -360,6 +377,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
     applyDiff: (file, diff) => engine.applyPagesDiff(file, diff),
     reloadIfChanged: (file) => engine.reloadIfChanged(file),
     save: (file) => engine.save(file),
+    replace: (file, xml) => engine.replace(file, xml),
   };
   return {
     async applyPatch(p, hooks) {
@@ -371,6 +389,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
     screenshot: (file, opts) => engine.screenshot(file, opts),
     export: (file, opts) => engine.export(file, opts),
     searchShapes: (query, limit) => engine.searchShapes(query, limit),
+    diffXml: (a, b) => engine.diffXml(a, b),
     sync,
     close: () => engine.close(),
   };

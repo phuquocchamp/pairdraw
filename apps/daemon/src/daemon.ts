@@ -8,7 +8,8 @@ import { createServer as createNet, type Server as NetServer, type Socket } from
 import { WebSocketServer } from "ws";
 import { Patch } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
-import { lockPath, runDir, socketPath, stateDir, tokenPath } from "./paths.ts";
+import { historyDir, lockPath, runDir, socketPath, stateDir, tokenPath } from "./paths.ts";
+import { createHistory, type Author } from "./history.ts";
 import { createStateStore } from "./state.ts";
 import { patchSummary } from "./activity.ts";
 import { createHub } from "./sync-hub.ts";
@@ -198,7 +199,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     hub.watch(file);
   };
 
-  const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump(), store: createStateStore(stateDir(opts.home)) });
+  // Version history: one copy of the file each time it changes on disk (agent patch, saved tab edits, outside write, restore).
+  const history = createHistory(historyDir(opts.home));
+  const recordVersion = (file: string, meta: { author: Author; client?: string; summary: string }) => {
+    try {
+      return history.record(file, readFileSync(file, "utf8"), meta);
+    } catch {
+      return null; // no file on disk (fake engine, not created yet)
+    }
+  };
+  const hub = createHub({
+    engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump(), store: createStateStore(stateDir(opts.home)),
+    // The content as first seen is version 1, so whatever the agent does can be undone back to it.
+    onWatch: (file) => { if (history.list(file).length === 0) recordVersion(file, { author: "disk", summary: "as found on disk" }); },
+    onSaved: (file, author) => { recordVersion(file, { author, summary: author === "tab" ? "edited in the editor" : "changed on disk" }); },
+  });
   const codes = new Map<string, { file: string; exp: number }>();
   // Valid session cookies, kept as sha256 hashes in run/sessions.json (owner-only), so an open tab reconnects after a
   // daemon restart (plugin update, idle exit, crash) and can send the edits it made while offline.
@@ -251,6 +266,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
             engine.applyPatch(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) }),
           ),
         );
+        if (res.ok) {
+          const v = recordVersion(patch.file, { author: "agent", client: typeof params.client === "string" ? params.client : undefined, summary: patchSummary(params).summary });
+          if (v) return { ...res, version: v.v };
+        }
         return res;
       }
       case "openUrl":
@@ -302,6 +321,37 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         await writeAtomic(out, data);
         return { out, format, bytes: data.length };
       }
+      case "listVersions": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        const vs = history.list(file);
+        return { file, versions: vs.slice(-50).reverse().map(({ sha, ...v }) => v), total: vs.length };
+      }
+      case "diffVersions": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        if (!engine.diffXml) throw new Error("version diffs need the drawio engine");
+        const latest = history.latest(file);
+        if (!latest) throw new Error(`no versions of ${file} yet`);
+        const from = Number(params.from), to = params.to === undefined ? latest.v : Number(params.to);
+        if (!Number.isInteger(from) || !Number.isInteger(to)) throw new Error("from and to must be version numbers");
+        const d = await engine.diffXml(history.text(file, from), history.text(file, to));
+        return { file, from, to, ...d };
+      }
+      case "restoreVersion": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        const v = Number(params.version);
+        if (!Number.isInteger(v)) throw new Error("version must be a version number");
+        const xml = history.text(file, v);
+        if (!engine.sync) throw new Error("restore needs the drawio engine");
+        return serial(file, async () => {
+          await engine.sync!.replace(file, xml);
+          await hub.afterMutation(file, { source: "agent" });
+          const nv = recordVersion(file, { author: "restore", client: typeof params.client === "string" ? params.client : undefined, summary: `restored version ${v}` });
+          return { ok: true, restored: v, version: nv?.v ?? history.latest(file)?.v ?? null };
+        });
+      }
       case "searchShapes": {
         const query = typeof params?.query === "string" ? params.query.trim() : "";
         if (!query || query.length > 200) throw new Error("query is required, at most 200 characters");
@@ -322,6 +372,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
 
   const TOOLS: Record<string, string> = {
     getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot", getSelection: "get_selection", export: "export_diagram",
+    listVersions: "list_versions", diffVersions: "diff_versions", restoreVersion: "restore_version",
     addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor",
   };
 
@@ -331,6 +382,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
     if (method === "clearNotes") return { summary: "clear all notes" };
     if (method === "openUrl") return { summary: "one-time link" };
+    if (method === "diffVersions") return { summary: `version ${Number(params?.from)} to ${params?.to === undefined ? "latest" : Number(params.to)}` };
+    if (method === "restoreVersion") return { summary: `restore version ${Number(params?.version)}` };
     if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
     return { summary: "" };
   }

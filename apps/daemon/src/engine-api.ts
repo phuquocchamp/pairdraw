@@ -19,6 +19,7 @@ export interface EngineSync {
   applyDiff(file: string, diff: unknown): Promise<DiffResult>;
   reloadIfChanged(file: string): Promise<boolean | "merged">; // "merged": unsaved changes kept, needs a save; throws when the new content is not a drawio file
   save(file: string): Promise<void>;
+  replace(file: string, xml: string): Promise<void>; // whole new content (restore): engine, then disk; next takeDiff reports reloaded
 }
 
 // One shape of drawio's libraries: pass style and the size to addNode as they are.
@@ -30,6 +31,7 @@ export interface EngineApi {
   screenshot(file: string, opts?: { page?: string; labels?: boolean }): Promise<Buffer>; // labels: draw each cell id on the image
   export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer>;
   searchShapes(query: string, limit: number): Promise<ShapeHit[]>;
+  diffXml?(a: string, b: string): Promise<{ pages: unknown[]; summary: string }>; // semantic diff of two file texts
   sync?: EngineSync;
   close?(): Promise<void>; // releases the browser; the daemon calls it on shutdown
 }

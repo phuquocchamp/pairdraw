@@ -23,6 +23,7 @@ function syncEngine(): EngineApi {
       takeDiff: async () => ({ diff: null, hash: "h", reloaded: false }),
       applyDiff: async (_f: string, diff: any) => (diff?.boom ? { diff: null, hash: "h", reloaded: false, error: "bad diff" } : { diff, hash: "h", reloaded: false }),
       reloadIfChanged: async () => false,
+      replace: async () => {},
       save: async () => {},
     },
   });

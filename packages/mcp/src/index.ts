@@ -77,6 +77,33 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     async (args) => text(await call("export", args)),
   );
   server.registerTool(
+    "list_versions",
+    {
+      description:
+        "List the saved versions of a diagram, newest first: version number, time, who changed it (agent, tab = the user in the editor, external = another program, disk = as first found, restore) and a summary. A version is kept each time the file changes.",
+      inputSchema: { file: EditorFile },
+    },
+    async ({ file }) => text(await call("listVersions", { file })),
+  );
+  server.registerTool(
+    "diff_versions",
+    {
+      description:
+        "Semantic diff between two versions of a diagram, by cell id: added, removed, changed (label, style, parent, ends, size, route) and moved cells per page, plus a one-line summary. to defaults to the latest version.",
+      inputSchema: { file: EditorFile, from: z.number().int().min(1), to: z.number().int().min(1).optional() },
+    },
+    async (args) => text(await call("diffVersions", args)),
+  );
+  server.registerTool(
+    "restore_version",
+    {
+      description:
+        "Put an earlier version of a diagram back. The restore is itself a new version, so nothing is lost. Open editor tabs reload. Ask the user before restoring over their edits.",
+      inputSchema: { file: EditorFile, version: z.number().int().min(1) },
+    },
+    async (args) => text(await call("restoreVersion", args)),
+  );
+  server.registerTool(
     "search_shapes",
     {
       description:

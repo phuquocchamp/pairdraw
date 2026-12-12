@@ -32,6 +32,8 @@ export interface HubOptions {
   agentTtlMs: number;
   onActivity: () => void; // resets the daemon idle timer
   store?: StateStore; // keeps notes and the activity log across daemon restarts
+  onWatch?: (file: string) => void; // first time the daemon looks at a file
+  onSaved?: (file: string, author: "tab" | "external") => void; // the file on disk changed: tab edits saved, or an outside write loaded
 }
 
 export function createHub(opts: HubOptions) {
@@ -125,6 +127,7 @@ export function createHub(opts: HubOptions) {
       settleQueued.delete(file);
       try {
         await sync.save(file);
+        opts.onSaved?.(file, "tab");
         if (!settleQueued.has(file)) setStatus(file, "saved");
       } catch (e: any) {
         if (/changed on disk/.test(e?.message ?? "")) await reload(file);
@@ -140,6 +143,7 @@ export function createHub(opts: HubOptions) {
     try {
       r = await sync.reloadIfChanged(file);
       if (!r) return;
+      opts.onSaved?.(file, "external");
     } catch {
       setStatus(file, "changed-on-disk"); // unparseable external content: keep the engine's, sticky until the next save
       return;
@@ -152,6 +156,7 @@ export function createHub(opts: HubOptions) {
   function watch(file: string) {
     if (!sync || watched.has(file)) return;
     watched.add(file);
+    opts.onWatch?.(file);
     watchFile(file, { interval: 150, persistent: false }, () => {
       void serial(file, () => reload(file)).catch(() => {});
     });

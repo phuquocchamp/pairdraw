@@ -44,7 +44,7 @@ describe("diagent mcp", () => {
   it("two clients started at once share ONE daemon", async () => {
     const [a, b] = await Promise.all([connectClient("A"), connectClient("B")]);
     const names = (await a.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["add_note", "clear_notes", "export_diagram", "get_diagram", "get_selection", "open_in_editor", "patch_diagram", "screenshot", "search_shapes"]);
+    expect(names).toEqual(["add_note", "clear_notes", "diff_versions", "export_diagram", "get_diagram", "get_selection", "list_versions", "open_in_editor", "patch_diagram", "restore_version", "screenshot", "search_shapes"]);
     await a.callTool({ name: "patch_diagram", arguments: { file: "/x.drawio", ops: [{ op: "addNode", id: "n1", label: "hello" }] } });
     const raw: any = await b.callTool({ name: "get_diagram", arguments: { file: "/x.drawio" } });
     expect(raw.content[0].text).not.toContain("\n"); // compact JSON (evidence/I4-token-benchmark)
