@@ -11,9 +11,10 @@ import type { StateStore } from "./state.ts";
 //   tab -> daemon  {t:"hello"} | {t:"resync"}      full state request
 //                  {t:"change", id, diff}           local edit as a drawio pages diff
 //                  {t:"selection", page, ids}       the user's current selection (get_selection)
+//                  {t:"request", text, ids, page}   a request for the agent, typed on the canvas (get_requests)
 //   daemon -> tab  {t:"full", xml, hash, rev, client, reason, notes, agent, status}
 //                  {t:"diff", diff|null, hash, rev, from, id, source}   engine's resulting diff, "from" = client id
-//                  {t:"notes", notes} {t:"agent", online, applying} {t:"status", state}
+//                  {t:"notes", notes} {t:"requests", requests} {t:"agent", online, applying} {t:"status", state}
 //                  {t:"activity", entry}   an activity entry started or finished (same id: replace); "full" carries the backlog
 // Every change of a file runs in the daemon's per-file queue, so the order is total. A tab diff is applied to the engine
 // page; the diff the engine page then reports (which includes its own winning values on a same-property conflict)
@@ -21,7 +22,11 @@ import type { StateStore } from "./state.ts";
 
 type Client = { id: string; ws: WebSocket; file: string; ready: boolean };
 type Serial = <T>(file: string, fn: () => Promise<T>) => Promise<T>;
-export type Note = { id: string; text: string; ids: string[]; level: "info" | "warning"; at: number };
+export type Note = { id: string; text: string; ids: string[]; level: "info" | "warning"; at: number; request?: string };
+// A request typed on the canvas: open until an agent takes it with get_requests, done once a note answers it.
+export type Request = { id: string; text: string; ids: string[]; page: string | null; at: number; status: "open" | "taken" | "done" };
+const MAX_REQUESTS = 50;
+const MAX_REQUEST_TEXT = 2000;
 const MAX_NOTES = 50;
 const MAX_NOTE_TEXT = 500;
 type Meta = { source: "tab" | "agent" | "external"; from?: Client; id?: unknown };
@@ -42,6 +47,7 @@ export function createHub(opts: HubOptions) {
   const rooms = new Map<string, Set<Client>>();
   const revs = new Map<string, number>();
   const notes = new Map<string, Note[]>(); // agent notes by file, oldest first
+  const requests = new Map<string, Request[]>(); // canvas requests by file, oldest first
   const status = new Map<string, string>();
   const applying = new Set<string>();
   const lastSeen = new Map<string, number>(); // MCP session -> ms
@@ -56,7 +62,7 @@ export function createHub(opts: HubOptions) {
   const room = (file: string) => [...(rooms.get(file) ?? [])].filter((c) => c.ready);
   const broadcast = (file: string, msg: object) => room(file).forEach((c) => send(c, msg));
   const store = opts.store;
-  const persist = (file: string) => store?.save(file, () => ({ notes: notes.get(file) ?? [], activity: log.finished(file) }));
+  const persist = (file: string) => store?.save(file, () => ({ notes: notes.get(file) ?? [], requests: requests.get(file) ?? [], activity: log.finished(file) }));
   const log = createActivity(broadcast, persist);
   const loaded = new Set<string>();
   // Saved notes and activity come back on the first use of a file after a restart.
@@ -69,6 +75,14 @@ export function createHub(opts: HubOptions) {
       const ok = s.notes.filter((n: any): n is Note => !!n && typeof n.id === "string" && typeof n.text === "string" && n.text.length <= MAX_NOTE_TEXT && typeof n.at === "number");
       const list = ok.slice(-MAX_NOTES).map((n) => ({ id: n.id, text: n.text, ids: Array.isArray(n.ids) ? n.ids.filter((i) => typeof i === "string").slice(0, 100) : [], level: n.level === "warning" ? "warning" as const : "info" as const, at: n.at }));
       if (list.length) notes.set(file, list);
+    }
+    if (Array.isArray(s.requests) && !requests.has(file)) {
+      const ok = s.requests.filter((r: any): r is Request => !!r && typeof r.id === "string" && typeof r.text === "string" && r.text.length <= MAX_REQUEST_TEXT && typeof r.at === "number");
+      const list = ok.slice(-MAX_REQUESTS).map((r) => ({
+        id: r.id, text: r.text, ids: Array.isArray(r.ids) ? r.ids.filter((i) => typeof i === "string").slice(0, 500) : [], page: typeof r.page === "string" ? r.page : null, at: r.at,
+        status: r.status === "taken" || r.status === "done" ? r.status : "open" as Request["status"],
+      }));
+      if (list.length) requests.set(file, list);
     }
     log.hydrate(file, s.activity);
   }
@@ -100,7 +114,7 @@ export function createHub(opts: HubOptions) {
   async function fullMsg(file: string, c: Client, reason: string) {
     load(file);
     const snap = await sync!.snapshot(file);
-    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], activity: activity.backlog(file), agent: agentMsg(file), status: status.get(file) ?? "saved" };
+    return { t: "full", ...snap, rev: revs.get(file) ?? 0, client: c.id, reason, notes: notes.get(file) ?? [], requests: requests.get(file) ?? [], activity: activity.backlog(file), agent: agentMsg(file), status: status.get(file) ?? "saved" };
   }
 
   // After any mutation of the engine page (call inside the file's queue): report the engine's diff to the tabs.
@@ -183,7 +197,10 @@ export function createHub(opts: HubOptions) {
       }
       if (!m || typeof m !== "object") return;
       if (m.t === "hello" || m.t === "resync") void hello(m.t);
-      else if (m.t === "selection" && Array.isArray(m.ids)) {
+      else if (m.t === "request" && c.ready && typeof m.text === "string" && m.text.trim() && m.text.length <= MAX_REQUEST_TEXT) {
+        const ids = Array.isArray(m.ids) ? [...new Set<string>(m.ids.filter((i: unknown): i is string => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500) : [];
+        addRequest(file, { id: randomBytes(6).toString("hex"), text: m.text.trim(), ids, page: typeof m.page === "string" ? m.page : null, at: Date.now(), status: "open" });
+      } else if (m.t === "selection" && Array.isArray(m.ids)) {
         const ids = [...new Set<string>(m.ids.filter((i: unknown): i is string => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500);
         selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
       }
@@ -210,12 +227,42 @@ export function createHub(opts: HubOptions) {
     });
   }
 
-  function addNote(file: string, text: unknown, ids: unknown, level: unknown) {
+  function setRequests(file: string, list: Request[]) {
+    requests.set(file, list.slice(-MAX_REQUESTS));
+    persist(file);
+    broadcast(file, { t: "requests", requests: requests.get(file) });
+  }
+  function addRequest(file: string, r: Request) {
+    load(file);
+    const finish = log.begin(file, { source: "tab", tool: "request", summary: r.text, ids: r.ids });
+    finish({ ok: true });
+    setRequests(file, [...(requests.get(file) ?? []), r]);
+  }
+  // Open requests (of one file, or of every file this daemon knows), marked taken unless peek.
+  function takeRequests(file: string | null, peek: boolean) {
+    const files = file ? (load(file), [file]) : [...requests.keys()];
+    const out: (Request & { file: string })[] = [];
+    for (const f of files) {
+      const list = requests.get(f) ?? [];
+      const open = list.filter((r) => r.status === "open");
+      if (!open.length) continue;
+      out.push(...open.map((r) => ({ ...r, file: f })));
+      if (!peek) setRequests(f, list.map((r) => (r.status === "open" ? { ...r, status: "taken" as const } : r)));
+    }
+    return out;
+  }
+
+  function addNote(file: string, text: unknown, ids: unknown, level: unknown, request?: unknown) {
     if (typeof text !== "string" || !text.trim() || text.length > MAX_NOTE_TEXT) throw new Error(`text is required, at most ${MAX_NOTE_TEXT} characters`);
     if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || ids.some((i) => typeof i !== "string"))) throw new Error("ids must be an array of strings");
     if (level !== undefined && level !== "info" && level !== "warning") throw new Error('level must be "info" or "warning"');
     load(file);
+    if (request !== undefined && (typeof request !== "string" || !(requests.get(file) ?? []).some((r) => r.id === request))) throw new Error(`unknown request ${String(request)} for this file`);
     const note: Note = { id: randomBytes(6).toString("hex"), text, ids: (ids as string[] | undefined) ?? [], level: (level as Note["level"] | undefined) ?? "info", at: Date.now() };
+    if (typeof request === "string") {
+      note.request = request;
+      setRequests(file, (requests.get(file) ?? []).map((r) => (r.id === request ? { ...r, status: "done" as const } : r)));
+    }
     const list = [...(notes.get(file) ?? []), note].slice(-MAX_NOTES);
     notes.set(file, list);
     persist(file);
@@ -251,6 +298,7 @@ export function createHub(opts: HubOptions) {
     scheduleSettle,
     addNote,
     clearNotes,
+    takeRequests,
     selection,
     touchAgent(session: string) {
       lastSeen.set(session, Date.now());

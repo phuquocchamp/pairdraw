@@ -77,6 +77,15 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     async (args) => text(await call("export", args)),
   );
   server.registerTool(
+    "get_requests",
+    {
+      description:
+        "Requests the user typed on the canvas of the Diagent editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
+      inputSchema: { file: EditorFile.optional(), peek: z.boolean().optional() },
+    },
+    async (args) => text(await call("getRequests", args)),
+  );
+  server.registerTool(
     "list_versions",
     {
       description:
@@ -125,6 +134,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
         text: z.string().trim().min(1).max(500).describe("plain text, never rendered as HTML"),
         ids: z.array(z.string().min(1)).max(100).optional().describe("cell ids the note is about"),
         level: z.enum(["info", "warning"]).optional(),
+        request: z.string().optional().describe("id of the canvas request this note answers (from get_requests); marks it done"),
       },
     },
     async (args) => text(await call("addNote", args)),

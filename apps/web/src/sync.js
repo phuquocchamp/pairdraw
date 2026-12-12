@@ -14,6 +14,8 @@
     file: file,
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
+    requests: [], // canvas requests for the agent, oldest first
+    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, at}, oldest first (agent.js)
     activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
     agent: { online: false, applying: false },
     stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, queued: 0, rebased: 0, errors: [] },
@@ -57,7 +59,8 @@
         post({ t: 'selection', page: ui.currentPage ? ui.currentPage.getId() : null, ids: ids });
       }, 100);
     }
-    function post(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+    function post(msg) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg)); return true; } return false; }
+    S.post = post;
 
     // The daemon saves the file. Without this drawio shows "Unsaved changes", asks before leaving and Ctrl+S downloads.
     function quiet() {
@@ -84,10 +87,27 @@
       post({ t: 'change', id: id, diff: diff });
     }
 
+    // Ids an agent diff inserts or updates, for the review highlight.
+    function touched(diff) {
+      var ids = [], u = diff[EditorUi.DIFF_UPDATE] || {};
+      Object.keys(u).forEach(function (pid) {
+        var c = (u[pid] && u[pid].cells) || {};
+        (c[EditorUi.DIFF_INSERT] || []).forEach(function (x) { if (x && x.id) ids.push(x.id); });
+        Object.keys(c[EditorUi.DIFF_UPDATE] || {}).forEach(function (id) { ids.push(id); });
+      });
+      return ids;
+    }
+
     function patch(diff, undoable) {
       remote = true;
       try {
+        var um = ui.editor.undoManager, before = um.indexOfNextAdd;
         ui.getCurrentFile().patch([diff], null, undoable);
+        if (undoable && um.indexOfNextAdd > before) {
+          // An agent patch: kept for review until the user accepts or rejects it (agent.js).
+          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: touched(diff), at: Date.now() });
+          S.emit('reviews', S.reviews);
+        }
         S.stats.applied++;
       } catch (e) {
         S.stats.errors.push(String((e && e.stack) || e));
@@ -166,6 +186,10 @@
       sendSelection();
       S.stats.lastFullHash = S.hash() === msg.hash;
       S.notes = msg.notes || [];
+      S.requests = msg.requests || [];
+      S.reviews = []; // the undo history is gone, so nothing is left to reject
+      S.emit('reviews', S.reviews);
+      S.emit('requests', S.requests);
       S.agent = msg.agent || S.agent;
       S.activity = msg.activity || [];
       S.emit('activity', S.activity);
@@ -207,6 +231,7 @@
       if (msg.t === 'full') onFull(msg);
       else if (msg.t === 'diff') onDiff(msg);
       else if (msg.t === 'notes') { S.notes = msg.notes; S.emit('notes', S.notes); }
+      else if (msg.t === 'requests') { S.requests = msg.requests || []; S.emit('requests', S.requests); }
       else if (msg.t === 'activity') onActivity(msg.entry);
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {

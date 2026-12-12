@@ -124,11 +124,12 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
           await readText(assetPath.webJs('sync.js')),
           await readText(assetPath.webJs('header.js')),
           await readText(assetPath.webJs('activity.js')),
+          await readText(assetPath.webJs('agent.js')),
         ].join('\n');
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(body);
       }
-      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js') {
+      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js' || url.pathname === '/agent.js') {
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(await readText(assetPath.webJs(url.pathname.slice(1))));
       }

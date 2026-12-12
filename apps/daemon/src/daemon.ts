@@ -294,7 +294,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       case "addNote": {
         const file = fileOf(params);
         touch(params.session, file);
-        return hub.addNote(file, params.text, params.ids, params.level);
+        return hub.addNote(file, params.text, params.ids, params.level, params.request);
       }
       case "clearNotes": {
         const file = fileOf(params);
@@ -320,6 +320,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         const data = await serial(file, () => engine.export(file, { format, page, scale }));
         await writeAtomic(out, data);
         return { out, format, bytes: data.length };
+      }
+      case "getRequests": {
+        const file = params.file === undefined || params.file === null ? null : fileOf(params);
+        if (file) touch(params.session, file);
+        else if (typeof params.session === "string") hub.touchAgent(params.session);
+        return { requests: hub.takeRequests(file, params.peek === true) };
       }
       case "listVersions": {
         const file = fileOf(params);
@@ -372,7 +378,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
 
   const TOOLS: Record<string, string> = {
     getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot", getSelection: "get_selection", export: "export_diagram",
-    listVersions: "list_versions", diffVersions: "diff_versions", restoreVersion: "restore_version",
+    listVersions: "list_versions", diffVersions: "diff_versions", restoreVersion: "restore_version", getRequests: "get_requests",
     addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor",
   };
 
@@ -408,6 +414,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         const pages: any[] = result?.pages ?? [];
         const n = (k: string) => pages.reduce((t, p) => t + (p?.[k]?.length ?? 0), 0);
         finish?.({ ok: true, summary: `${n("nodes")} nodes, ${n("edges")} edges` });
+      } else if (msg.method === "getRequests") {
+        finish?.({ ok: true, summary: `${result.requests.length} request${result.requests.length === 1 ? "" : "s"}`, ids: result.requests.flatMap((r: any) => r.ids) });
       } else if (msg.method === "getSelection") {
         finish?.({ ok: true, summary: result.tabs === 0 ? "no tab open" : `${result.ids.length} selected`, ids: result.ids });
       } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
