@@ -18,7 +18,7 @@ Both use the agent keys that `apps/web/src/keys.js` already bound (plan section 
 
 ## Tests
 
-`apps/daemon/test/agent-ui.test.ts` (2), real mouse and keyboard in Chrome:
+`apps/daemon/test/agent-ui.test.ts` (3), real mouse and keyboard in Chrome:
 - Request: click a node, Cmd/Ctrl+K, type, Enter; `get_requests` returns it with the node id and page, a second call returns nothing; the tab shows Taken, then Done after `add_note` with the request id; a whole-diagram request with `peek` stays open.
 - Review: two agent patches show "2 of 2"; Alt+Backspace removes the second from the tab, the engine and the file (equal hashes); Alt+Enter hides the bar; versions read `tab, agent, agent`.
 - Out of order: patch 1 adds node `c`, patch 2 an edge from `c`; `[` then Alt+Backspace on patch 1 removes both, and no edge in the spec or the file points to a missing cell. This test failed before the reject cascaded (the edge was left dangling).
