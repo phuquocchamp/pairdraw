@@ -43,7 +43,12 @@ Trình duyệt (tab editor) <──WS──────────────�
   - Nhiều session Claude Code dùng chung một daemon.
 - **MCP (`diagent mcp`):** proxy stdio mỏng. Daemon chưa chạy thì tự khởi động (lockfile + Unix socket / named pipe), đã chạy thì kết nối vào.
 - **Tab editor:** trang drawio đầy đủ phục vụ từ daemon. Là bản sao của engine, đồng bộ hai chiều bằng cơ chế diff/patch theo page mà drawio dùng cho cộng tác realtime (`diffPages`/`patchPages` trong `EditorUi`). Mỗi patch của agent là một bước undo trong tab.
-- **Sidebar Activity (tab editor):** panel bên phải, dưới dạng cột thứ năm của lưới CSS drawio, nằm cạnh format panel; đóng lại thì canvas lấy lại toàn bộ chiều rộng. Hiện theo thời gian thực mọi thứ MCP client và tab làm với file đang mở: giờ, tên client (`clientInfo.name`, proxy MCP gửi kèm mỗi RPC), tool, tóm tắt (patch: số op theo loại, ghi chú: nội dung cắt 120 ký tự), thời gian chạy, lỗi tô đỏ; lệnh chỉ đọc (`get_diagram`, `screenshot`) làm mờ và có nút "Hide reads". Bấm một dòng thì chọn các cell liên quan. Daemon ghi mỗi RPC chạm tới file (và mỗi lần tab sửa) vào ring buffer 200 mục cho mỗi file, trong bộ nhớ, chỉ lưu metadata (không XML, token, URL mở một lần hay ảnh), phát mục bắt đầu và mục kết thúc qua WS sync, tab mới kết nối nhận backlog cùng lần sync đầu. Mở bằng nút "Activity" ở header hoặc `Cmd/Ctrl+Shift+X`.
+- **Sidebar Activity (tab editor):** panel bên phải, dưới dạng cột thứ năm của lưới CSS drawio, nằm cạnh format panel; đóng lại thì canvas lấy lại toàn bộ chiều rộng. Hiện theo thời gian thực mọi thứ MCP client và tab làm với file đang mở: giờ, tên client (`clientInfo.name`, proxy MCP gửi kèm mỗi RPC), tool, tóm tắt (patch: số op theo loại, ghi chú: nội dung cắt 120 ký tự), thời gian chạy, lỗi tô đỏ; lệnh chỉ đọc (`get_diagram`, `screenshot`) làm mờ và có nút "Hide reads". Bấm một dòng thì chọn các cell liên quan. Daemon ghi mỗi RPC chạm tới file (và mỗi lần tab sửa) vào ring buffer 200 mục cho mỗi file, chỉ lưu metadata (không XML, token, URL mở một lần hay ảnh), phát mục bắt đầu và mục kết thúc qua WS sync, tab mới kết nối nhận backlog cùng lần sync đầu. Mở bằng nút "Activity" ở header hoặc `Cmd/Ctrl+Shift+X`.
+- **Trạng thái giữ qua lần restart daemon:** ghi chú của agent, Activity và yêu cầu từ canvas lưu trong `~/.diagent/state/<hash>.json` (quyền `0600`, ghi atomic, gộp ghi 300 ms). Cookie phiên của tab lưu dạng sha256 trong `~/.diagent/run/sessions.json`, nên tab đang mở tự nối lại sau khi daemon restart.
+- **Sửa offline và đua với tải lại file (quyết định 2026-12-12):**
+  - Tab mất kết nối vẫn cho sửa. Tab giữ bản trang mà daemon xác nhận lần cuối; khi nối lại, phần sửa `diff(bản xác nhận, bản hiện tại)` được áp lên nội dung mới của daemon rồi gửi như một thay đổi thường. Engine vẫn thắng khi cùng thuộc tính bị sửa hai nơi. Cell mà daemon đã có (gửi ngay trước lúc mất mạng) không bị chèn lần hai.
+  - File đổi trên đĩa (git checkout, editor khác) trong lúc engine còn thay đổi chưa lưu (sửa từ tab đang chờ lưu): engine không nạp đè mà gộp như drawio, áp `diff(bản đĩa cũ, bản đĩa mới)` lên trang hiện tại rồi lưu. Cả hai đều còn; cùng một thuộc tính thì bản trên đĩa thắng. Engine không có gì chưa lưu thì nạp lại toàn bộ như trước.
+- **Lịch sử phiên bản:** mỗi lần file trên đĩa đổi (patch của agent, tab lưu, chương trình khác ghi, khôi phục) daemon giữ một bản đầy đủ trong `~/.diagent/history/<hash>/` (ngoài repo của người dùng, tối đa 200 bản mỗi file), kèm tác giả (`disk`, `agent`, `tab`, `external`, `restore`), client MCP và tóm tắt. Bản 1 là nội dung lúc daemon thấy file lần đầu. `diff_versions` so theo ID cell bằng bộ đọc trang của drawio (thêm, xoá, đổi nhãn/style/cha/hai đầu/kích thước/đường đi, di chuyển). `restore_version` ghi lại bản cũ thành một bản mới.
 - **Không có lint tự động trong Diagent (quyết định 2026-12-12):** luật cố định về cách vẽ (chồng lấn, edge cắt node...) báo sai với nhiều sơ đồ hợp lệ, ví dụ region/VPC/AZ/subnet lồng nhau hay giao nhau trong AWS. Việc kiểm tra chất lượng chuyển sang plugin Claude Code dưới dạng skill: agent tự chụp ảnh, đọc spec và soi theo checklist của từng loại sơ đồ (mục 7). Bridge vẫn từ chối patch làm hỏng model (ID trùng, xoá cell gốc, edge trỏ sai) và rollback toàn bộ patch lỗi: đó là validate dữ liệu, không phải luật về cách vẽ.
 - **App desktop (v2):** Electron chỉ bọc URL của tab editor, thêm liên kết loại file `.drawio`. Extension VS Code (v2) mở cùng URL trong webview.
 - **Bảo mật:**
@@ -132,7 +137,7 @@ diagent/
 | Định dạng file | `.drawio` XML | Giữ + nâng cấp | Mặc định không nén, thứ tự thuộc tính cố định, diff trên Git đọc được |
 | Lưu trữ | Các dịch vụ cloud, browser | Bỏ, chỉ giữ file local | |
 | Cộng tác | P2PCollab, comment qua Drive | Bỏ P2P. Comment thì làm lại | Comment thành kênh chú thích giữa người và agent |
-| Lịch sử | Revision, backup `.bkp`, bản nháp | Giữ + nâng cấp | Dòng thời gian ghi rõ ai sửa (người hay agent), diff theo ngữ nghĩa, khôi phục được. Daemon lưu lịch sử ở `.diagent/history/` |
+| Lịch sử | Revision, backup `.bkp`, bản nháp | Giữ + nâng cấp | Dòng thời gian ghi rõ ai sửa (người hay agent), diff theo ngữ nghĩa, khôi phục được. Daemon lưu lịch sử ở `~/.diagent/history/` (mục 2) |
 | Tìm kiếm và lệnh | Find/replace, ô lệnh (`/`) | Giữ + nâng cấp | Thêm lệnh "Hỏi agent về vùng đang chọn" |
 | Template | Khoảng 17 MB | Rút gọn | Bộ nhỏ, làm ví dụ mẫu cho skill |
 | Plugin | anonymize, explore, tags, props, nextcloud, trello, replay... | Tắt mặc định | Giữ `anonymize` |
@@ -148,15 +153,16 @@ diagent/
 
 | Tính năng | Vì sao cần | Ưu tiên |
 |---|---|---|
-| Live bridge MCP: `get_diagram`, `get_selection`, `patch_diagram`, `screenshot`, `export` | Agent sửa đúng sơ đồ đang mở | P0 |
-| Bản tóm tắt gọn của sơ đồ (spec thay vì XML) | Tiết kiệm token nhiều lần (cần đo) | P0 |
+| Live bridge MCP: `get_diagram`, `get_selection`, `patch_diagram`, `screenshot`, `export_diagram` | Agent sửa đúng sơ đồ đang mở | P0, xong |
+| Bản tóm tắt gọn của sơ đồ (spec thay vì XML) | Đọc ít hơn 2,6 đến 3,9 lần, sửa ít hơn 15 đến 270 lần (đo bằng `claude -p`, `evidence/I4-token-benchmark`) | P0, xong |
+| `search_shapes`: tìm trong chỉ mục shape có sẵn của drawio (offline), trả style và kích thước dùng thẳng cho `addNode` | Agent dùng đúng icon AWS, Azure, GCP, Kubernetes thay vì đoán tên stencil | Nên có, xong |
 | Skill tự kiểm tra (screenshot + spec + checklist theo loại sơ đồ) | Agent tự sửa lỗi trước khi báo xong, không bị luật cứng chặn nhầm | P0 |
 | Ghi chú của agent trên header editor (`add_note`) | Agent báo cho người dùng đã đổi gì, cần quyết định gì | P0 |
 | Ghim (pin) và vùng "của người dùng" | Không làm hỏng bố cục người dùng đã chỉnh tay | P0 |
-| Xem trước thay đổi của agent (lớp mờ, chấp nhận hoặc từ chối từng phần) | Review sơ đồ giống review code | P1 |
-| Screenshot có nhãn ID đè lên từng phần tử | Model đọc ảnh có thể chỉ đúng phần tử | P1 |
-| Hàng đợi yêu cầu gửi từ canvas | Người chọn vài phần tử, gõ yêu cầu, agent làm | P1 |
-| Diff phiên bản theo ngữ nghĩa | "Thêm Redis, đổi luồng A→B", khôi phục khi cần | P1 |
+| Xem trước thay đổi của agent: mỗi patch được tô viền xanh tới khi người dùng chấp nhận (`Alt+Enter`, tất cả) hoặc từ chối (`Alt+Backspace`, patch đang chọn, hoàn tác như một lần sửa trong tab), `]`/`[` chuyển qua lại | Review sơ đồ giống review code | P1, xong (theo từng patch, chưa theo từng cell) |
+| Screenshot có nhãn ID đè lên từng phần tử (`screenshot` với `labels: true`) | Model đọc ảnh có thể chỉ đúng phần tử | P1, xong |
+| Hàng đợi yêu cầu gửi từ canvas: `Cmd/Ctrl+K` mở ô hỏi kèm vùng chọn, agent lấy bằng `get_requests`, trả lời bằng `add_note` có `request` | Người chọn vài phần tử, gõ yêu cầu, agent làm | P1, xong (agent tự hỏi, chưa có thông báo đẩy) |
+| Diff phiên bản theo ngữ nghĩa: `list_versions`, `diff_versions`, `restore_version` | "Thêm Redis, đổi luồng A→B", khôi phục khi cần | P1, xong (chưa có giao diện trong tab) |
 | Ship dưới dạng Claude Code plugin, cài bằng 2 lệnh, có lệnh test cài đặt | Người dùng không cần clone repo hay cài gì thêm ngoài Node và Chrome (mục 9) | P0 |
 
 ## 6. Những chỗ thắng drawio chính thức
@@ -322,7 +328,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 |---|---|---|
 | **Prototype** | Mục 11 | Cả 4 rủi ro có kết quả rõ (làm được / cần đổi hướng) |
 | **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), ship dạng plugin qua marketplace của repo (cài bằng 2 lệnh, có `test:plugin-install`), plugin có skill `diagramming` (checklist theo loại sơ đồ) + 2 hook, ghi chú của agent trên header, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, agent tự kiểm tra và báo lại bằng ghi chú |
-| **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | |
+| **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | Đã có: reviewer, xem trước theo patch, diff và khôi phục phiên bản qua MCP, hàng đợi yêu cầu, screenshot có nhãn. Còn: chấp nhận hoặc từ chối từng cell, giao diện lịch sử trong tab, thông báo yêu cầu mới cho agent |
 | **v2** | App Electron (bọc URL tab editor), extension cho VS Code, checklist từ cộng đồng, Windows | |
 
 ## 11. Prototype cần làm trước
@@ -338,7 +344,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 - Mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí). License đã chốt: Apache-2.0 (file `LICENSE` ở gốc repo), marketplace ở `phuquocchamp/diagent` (2026-12-12).
 - Người dùng mục tiêu đầu tiên: dev dùng Claude Code viết tài liệu kiến trúc, hay rộng hơn.
 - Chromium: chỉ dùng Chrome đã cài, hay luôn tải bản riêng (khoảng 150 MB) để ổn định.
-- Lịch sử trong `.diagent/history/` có commit vào git không, hay để trong `.gitignore`.
+- Lịch sử phiên bản: tạm đặt ở `~/.diagent/history/` (theo máy, không vào repo). Cần quyết định có thêm tuỳ chọn lưu trong repo (`.diagent/history/`) để commit hay không.
 
 ## Nguồn
 

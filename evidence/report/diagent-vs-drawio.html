@@ -57,11 +57,11 @@ tr.grp td{font-family:"Source Serif 4",Georgia,serif;font-weight:600;font-size:1
 
 <header class="band"><div class="wrap">
 <h1>Diagent không thay drawio: nó chạy drawio cho agent</h1>
-<p class="lead">drawio là editor cho người. Diagent giữ nguyên drawio, chạy nó trong Chrome headless sau một daemon, và thêm lớp MCP, đồng bộ live và plugin để Claude sửa sơ đồ đang mở mà không làm hỏng việc của bạn. Phần lõi và bản ship plugin đã chạy. Phần P0 còn thiếu là <code>get_selection</code>, <code>export</code>, đo token và hàng đợi offline của tab.</p>
+<p class="lead">drawio là editor cho người. Diagent giữ nguyên drawio, chạy nó trong Chrome headless sau một daemon, và thêm lớp MCP, đồng bộ live và plugin để Claude sửa sơ đồ đang mở mà không làm hỏng việc của bạn. Phần lõi, bản ship plugin, toàn bộ P0 và các mục v1 chính đã chạy. Còn lại là push lên GitHub, bước test <code>--claude</code> cần đăng nhập, và phần v2.</p>
 <div class="figs">
 <div><b>0</b><span>dòng sửa trong lõi drawio (submodule v32.8.3)</span></div>
-<div><b>6</b><span>tool MCP cho agent</span></div>
-<div><b>285</b><span>test tự động đang pass trên 6 bộ</span></div>
+<div><b>13</b><span>tool MCP cho agent</span></div>
+<div><b>303</b><span>test tự động đang pass trên 6 bộ</span></div>
 <div><b>2 MB</b><span>plugin, drawio 54,5 MB tải lần đầu</span></div>
 </div>
 </div></header>
@@ -215,14 +215,14 @@ tr.grp td{font-family:"Source Serif 4",Georgia,serif;font-weight:600;font-size:1
 </div></section>
 
 <section class="band" id="trang-thai"><div class="wrap">
-<h2>Lõi và bản plugin đã chạy; còn 4 việc P0</h2>
+<h2>P0 và v1 chính đã xong; còn phần ship và v2</h2>
 <p>Mỗi hạng mục dưới đây có test hoặc bằng chứng trong <code>evidence/</code>. Thanh là tỉ lệ việc đã xong trong hạng mục, ước theo số đầu việc.</p>
 <div class="status" id="st"></div>
 <div class="list">
 <section><h3>Đã xong</h3><ul id="done"></ul></section>
 <section class="todo"><h3>Chưa xong</h3><ul id="todo"></ul></section>
 </div>
-<p class="small" style="margin-top:28px">Số test: spec 20, bridge 40, mcp 15, plugin 108, daemon 58, web 44. Typecheck sạch, E2E và <code>pnpm test:plugin-install</code> pass. Cập nhật 12/12/2026.</p>
+<p class="small" style="margin-top:28px">Số test: spec 20, bridge 40, mcp 15, plugin 108, daemon 76, web 44. Typecheck sạch, E2E và <code>pnpm test:plugin-install</code> pass (bước <code>--claude</code> bị bỏ qua vì cấu hình tạm chưa đăng nhập). Cập nhật 12/12/2026.</p>
 </div></section>
 
 <script>
@@ -234,25 +234,28 @@ const rows=[
 ['Editor vẽ tay đầy đủ',Y,'Mở drawio để xem',I+' (tab editor)'],
 ['Thư viện shape AWS, Azure, GCP...',Y,Y,I+', agent dùng qua style'],
 ['Layout tự động (ELK)',Y,'Không rõ',I+', có scope và tôn trọng cell ghim'],
-['Export PNG, SVG, PDF ra file',Y,'Không rõ',P('Chưa: mới có screenshot cho agent')],
+['Export PNG, SVG, PDF ra file',Y,'Không rõ',Y+' (export_diagram, SVG nhúng sơ đồ)'],
 ['Nhập Mermaid, CSV',Y,Y,I+' trong editor, chưa có qua MCP'],
 ['Lưu cloud, cộng tác realtime',Y,N,N+' (cố ý: chỉ file local)'],
 ['App desktop',Y,N,N+' (để v2)'],
 ['Agent'],
 ['Sửa từng phần bằng patch có cấu trúc',N,N+', sinh lại toàn bộ',Y],
-['Spec gọn thay cho XML',N,N,Y+', '+P('chưa đo token')],
+['Spec gọn thay cho XML',N,N,Y+': đọc ít hơn 2,6 đến 3,9 lần, sửa ít hơn 15 đến 270 lần'],
 ['Validate và rollback cả patch',N,N,Y],
-['Agent tự xem ảnh sơ đồ',N,N,Y+' (screenshot)'],
-['Đọc selection của người dùng',N,N,P('Chưa: get_selection')],
+['Agent tự xem ảnh sơ đồ',N,N,Y+' (screenshot, có nhãn ID)'],
+['Đọc selection của người dùng',N,N,Y+' (get_selection)'],
 ['Waypoint và cổng ra vào của edge',Y+' (tay)',N,Y+' qua patch'],
-['Tìm icon theo tên',Y+' (ô tìm)',N,P('Chưa: search_shapes')],
+['Tìm icon theo tên',Y+' (ô tìm)',N,Y+' (search_shapes, chỉ mục của drawio)'],
 ['Làm việc chung với người'],
 ['Sync live giữa agent và tab',N,N,Y],
 ['Mỗi patch là một bước undo',N,N,Y],
 ['Ghim cell người dùng đã chỉnh',N,N,Y],
 ['Ghi chú của agent trên header',N,N,Y],
 ['Activity log: agent đang làm gì',N,N,Y],
-['Sửa offline rồi gộp lại',Y+' (app)',N,P('Chưa: bị ghi đè khi nối lại')],
+['Sửa offline rồi gộp lại',Y+' (app)',N,Y+', cả khi file đổi trên đĩa'],
+['Xem trước, chấp nhận hoặc từ chối thay đổi của agent',N,N,Y+' (theo patch)'],
+['Yêu cầu gửi từ canvas cho agent',N,N,Y+' (Cmd/Ctrl+K, get_requests)'],
+['Lịch sử phiên bản, diff theo ngữ nghĩa, khôi phục',Y+' (revision)',N,Y],
 ['Chất lượng và an toàn'],
 ['Checklist theo loại sơ đồ',N,N,Y+' (6 loại)'],
 ['Agent reviewer chỉ đọc',N,N,Y],
@@ -265,11 +268,11 @@ const rows=[
 ];
 document.getElementById('feat').innerHTML=rows.map(r=>r.length===1?`<tr class="grp"><td colspan="4">${r[0]}</td></tr>`:`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
 
-const st=[['Engine, bridge, MCP',6,8],['Tab editor và đồng bộ',7,9],['Plugin: skill, hook, reviewer',6,6],['Ship plugin qua marketplace',5,8],['Chất lượng: đo và eval',1,3],['Phạm vi v1',0,5]];
+const st=[['Engine, bridge, MCP',8,8],['Tab editor và đồng bộ',9,9],['Plugin: skill, hook, reviewer',6,6],['Ship plugin qua marketplace',7,8],['Chất lượng: đo và eval',2,3],['Phạm vi v1',4,5]];
 document.getElementById('st').innerHTML=st.map(([n,d,t])=>`<div class="row"><span>${n}</span><div class="bar"><i style="width:${Math.round(d/t*100)}%"></i></div><em>${d}/${t}</em></div>`).join('');
 
-const done=['drawio 32.8.3 làm submodule, không sửa lõi; daemon chạy drawio trong Chrome headless','Bridge: 7 thao tác, rollback, chặn ID trùng và edge treo, ghim, layout ELK 8 kiểu có scope, waypoint','MCP: get_diagram, patch_diagram, screenshot, open_in_editor, add_note, clear_notes; timeout, khoá 1 daemon','Tab editor sync 2 chiều, mỗi patch 1 bước undo, nhiều tab hội tụ, lưu atomic, theo dõi file','Header: tên file, trạng thái lưu, trạng thái agent, badge notes; sidebar Activity (Cmd+Shift+X)','Bảo mật: link mở 1 lần, cookie HttpOnly, kiểm tra Origin và Host, không token trên URL','Plugin: skill diagramming với checklist 6 loại, review, doctor, agent reviewer, hook chặn XML thô','Ship: marketplace.json, bundle 2 MB, tự tải drawio có sha256, pnpm test:plugin-install cài thật vào cache','Gỡ lint theo quyết định; sửa 14 lỗi từ 2 đợt review','Thử thực tế: vẽ lại kiến trúc AWS hoá đơn bằng icon AWS, màu theo phase, flow animation'];
-const todo=['P0: tool get_selection','P0: tool export ra SVG, PNG, PDF','P0: đo token spec so với XML','P0: hàng đợi offline của tab, sửa đua với tải lại file','Ship: chốt GitHub owner và push, license, chạy test --claude, giữ hay bỏ bin/','Nên có: search_shapes để tìm icon theo tên','Notes và Activity mất khi daemon restart','v1: xem trước thay đổi của agent, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID','v2: app desktop, extension VS Code, Windows'];
+const done=['drawio 32.8.3 làm submodule, không sửa lõi; daemon chạy drawio trong Chrome headless','Bridge: 7 thao tác, rollback, chặn ID trùng và edge treo, ghim, layout ELK 8 kiểu có scope, waypoint','MCP: get_diagram, patch_diagram, screenshot, open_in_editor, add_note, clear_notes; timeout, khoá 1 daemon','Tab editor sync 2 chiều, mỗi patch 1 bước undo, nhiều tab hội tụ, lưu atomic, theo dõi file','Header: tên file, trạng thái lưu, trạng thái agent, badge notes; sidebar Activity (Cmd+Shift+X)','Bảo mật: link mở 1 lần, cookie HttpOnly, kiểm tra Origin và Host, không token trên URL','Plugin: skill diagramming với checklist 6 loại, review, doctor, agent reviewer, hook chặn XML thô','Ship: marketplace.json, bundle 2 MB, tự tải drawio có sha256, pnpm test:plugin-install cài thật vào cache','Gỡ lint theo quyết định; sửa 14 lỗi từ 2 đợt review','Thử thực tế: vẽ lại kiến trúc AWS hoá đơn bằng icon AWS, màu theo phase, flow animation','get_selection lấy vùng chọn từ tab; export_diagram ra SVG (nhúng sơ đồ), PNG, PDF','Đo token bằng claude -p: spec gọn đọc ít hơn 2,6 đến 3,9 lần, patch ít hơn 15 đến 270 lần; tool trả JSON gọn','Tab sửa offline rồi gửi khi nối lại; file đổi trên đĩa được gộp với sửa chưa lưu; phiên tab sống qua restart daemon','search_shapes trên chỉ mục shape của drawio, style dùng thẳng cho addNode','Notes, Activity và yêu cầu giữ qua restart daemon','v1: screenshot có nhãn ID; lịch sử phiên bản, diff theo ngữ nghĩa, khôi phục; yêu cầu từ canvas; xem trước, chấp nhận, từ chối theo patch','Ship: license Apache-2.0 ở gốc repo, marketplace phuquocchamp/diagent, giữ bin/diagent'];
+const todo=['Ship: push lên GitHub phuquocchamp/diagent','Ship: chạy test:plugin-install --claude (cần ANTHROPIC_API_KEY hoặc đăng nhập cho cấu hình tạm)','v1 còn lại: chấp nhận hoặc từ chối từng cell, giao diện lịch sử trong tab, báo agent khi có yêu cầu mới','Eval chất lượng agent theo checklist (claude plugin eval)','v2: app desktop, extension VS Code, Windows'];
 const li=a=>a.map(t=>`<li>${t}</li>`).join('');
 document.getElementById('done').innerHTML=li(done);document.getElementById('todo').innerHTML=li(todo);
 }

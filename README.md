@@ -42,6 +42,23 @@ diagent open <file.drawio>   # prints a one-time editor URL
 diagent doctor               # checks Node, Chrome, draw.io download, daemon
 ```
 
+## What the agent gets
+
+| Tool | Does |
+|---|---|
+| `get_diagram` | Compact spec of every page (nodes, edges, labels, geometry), not XML |
+| `patch_diagram` | Structured ops (add, update, remove, group, pin, layout); the whole patch is rolled back on error |
+| `screenshot` | PNG of a page; `labels: true` draws every cell id on it |
+| `get_selection` | What the user selected in the open editor tab |
+| `get_requests` | Requests the user typed on the canvas (Cmd/Ctrl+K), with the selected cells |
+| `add_note`, `clear_notes` | Notes in the editor header; a note can answer a request |
+| `search_shapes` | drawio's own shape index (AWS, Azure, GCP, Kubernetes...), offline, with styles ready for `addNode` |
+| `export_diagram` | SVG (diagram embedded), PNG or PDF on disk |
+| `list_versions`, `diff_versions`, `restore_version` | Every change is kept as a version in `~/.diagent/history/`, diffed by cell id |
+| `open_in_editor` | One-time link to the live editor tab |
+
+In the editor tab, each agent patch stays outlined until you accept it (Alt+Enter) or reject it (Alt+Backspace); `]` and `[` move between them. Edits made while the daemon is away are sent when it is back.
+
 ## Develop
 
 ```
