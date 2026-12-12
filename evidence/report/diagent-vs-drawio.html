@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagent và drawio</title>
+<meta name="claude:search" content="Báo cáo kiến trúc so sánh Diagent với drawio và MCP chính thức của drawio. Có sơ đồ kiến trúc, sơ đồ vòng làm việc của agent, bảng tính năng bên nào có, và danh sách phần đã xong và chưa xong. Phong cách giấy ngà, chữ serif, điểm nhấn màu đất nung.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1f1e1d);--ink:light-dark(#141413,#f0eee6);--mute:light-dark(#5e5d59,#b5b2a8);--line:light-dark(#dedad0,#3d3a36);--card:light-dark(#f0eee6,#2a2927);--clay:light-dark(#c96442,#e08a6d);--claytint:light-dark(#f6e3da,#4a3027);--sage:light-dark(#5c7a5a,#9cbf98);--sagetint:light-dark(#e3ece0,#2c3a2b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,50px);max-width:20ch}
+h2{font-size:clamp(26px,3.2vw,36px);margin-top:.2em}
+h3{font-size:21px}
+p{max-width:70ch;margin:0 0 1em}
+.lead{font-size:18px;color:var(--mute);max-width:62ch}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:14px;background:var(--bg)}
+.nav a{color:var(--mute);text-decoration:none;white-space:nowrap;flex:none}.nav a:hover{color:var(--clay)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:28px 0}
+.figs div{padding:16px 18px 16px 0}.figs b{display:block;font-family:"Source Serif 4",Georgia,serif;font-size:34px;font-weight:600;color:var(--clay);line-height:1.1}.figs span{font-size:14px;color:var(--mute)}
+figure{margin:24px 0 8px}.dia{overflow-x:auto;background:var(--card);border-radius:14px;padding:18px}
+.dia svg{display:block;width:100%;min-width:720px;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.alt{background:var(--card)}.alt .dia{background:var(--bg)}
+.stackbars{display:grid;gap:8px;margin-top:20px}
+.layer{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:14px;align-items:center;border-radius:10px;padding:14px 16px;background:var(--bg);border:1px solid var(--line)}
+.layer.dw{background:var(--claytint);border-color:transparent}
+.layer b{font-family:"Source Serif 4",Georgia,serif;font-size:18px}.layer span{font-size:15px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+tr.grp td{font-family:"Source Serif 4",Georgia,serif;font-weight:600;font-size:17px;padding-top:22px;color:var(--ink);border-bottom:2px solid var(--line)}
+.y{color:var(--sage);font-weight:600}.n{color:var(--mute)}.p{color:var(--clay);font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px}
+.two ul{margin:0;padding-left:1.1em}.two li{margin:.35em 0}
+.status{display:grid;gap:10px;margin:18px 0 28px}
+.row{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) 56px;gap:12px;align-items:center;font-size:15px}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--clay);border-radius:6px}
+.row em{font-style:normal;color:var(--mute);text-align:right}
+.list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+.list section{border-top:2px solid var(--sage);padding-top:12px}.list section.todo{border-top-color:var(--clay)}
+.list ul{margin:0;padding-left:1.1em}.list li{margin:.4em 0;font-size:15px}
+.small{font-size:13px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:0}.stack tr.grp td::before{display:none}.layer,.row{grid-template-columns:minmax(0,1fr)}.row em{text-align:left}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav class="nav scroll"><a href="#kien-truc">Kiến trúc</a><a href="#quan-he">Quan hệ với drawio</a><a href="#vong-agent">Vòng làm việc của agent</a><a href="#tinh-nang">Bảng tính năng</a><a href="#khac-biet">Đơn giản hơn ở đâu</a><a href="#trang-thai">Đã xong, chưa xong</a></nav>
+
+<header class="band"><div class="wrap">
+<h1>Diagent không thay drawio: nó chạy drawio cho agent</h1>
+<p class="lead">drawio là editor cho người. Diagent giữ nguyên drawio, chạy nó trong Chrome headless sau một daemon, và thêm lớp MCP, đồng bộ live và plugin để Claude sửa sơ đồ đang mở mà không làm hỏng việc của bạn. Phần lõi và bản ship plugin đã chạy. Phần P0 còn thiếu là <code>get_selection</code>, <code>export</code>, đo token và hàng đợi offline của tab.</p>
+<div class="figs">
+<div><b>0</b><span>dòng sửa trong lõi drawio (submodule v32.8.3)</span></div>
+<div><b>6</b><span>tool MCP cho agent</span></div>
+<div><b>285</b><span>test tự động đang pass trên 6 bộ</span></div>
+<div><b>2 MB</b><span>plugin, drawio 54,5 MB tải lần đầu</span></div>
+</div>
+</div></header>
+
+<section class="band alt" id="kien-truc"><div class="wrap">
+<h2>Agent đi qua daemon, drawio chạy ở hai nơi</h2>
+<p>Claude Code gọi tool MCP. Proxy chuyển lệnh qua Unix socket tới một daemon chung cho cả máy. Daemon điều khiển trang engine: drawio thật trong Chrome headless cộng <code>bridge.js</code>. Engine là bản gốc; file trên đĩa và các tab bạn mở là bản sao được đồng bộ.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 540" role="img" aria-label="Kiến trúc Diagent: Claude Code gọi MCP proxy, proxy nói với daemon, daemon điều khiển drawio headless, engine ghi file và đồng bộ tab editor">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+<g font-family="Inter,system-ui,sans-serif" font-size="13" fill="var(--ink)">
+<rect x="20" y="40" width="210" height="120" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/>
+<text x="125" y="72" text-anchor="middle" font-weight="600" font-size="15">Claude Code</text>
+<text x="125" y="96" text-anchor="middle" fill="var(--mute)">agent</text>
+<text x="125" y="118" text-anchor="middle" fill="var(--mute)">plugin: skills, hooks,</text>
+<text x="125" y="138" text-anchor="middle" fill="var(--mute)">reviewer, doctor</text>
+
+<rect x="290" y="65" width="170" height="70" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/>
+<text x="375" y="95" text-anchor="middle" font-weight="600" font-size="15">MCP proxy</text>
+<text x="375" y="117" text-anchor="middle" fill="var(--mute)">1 cho mỗi session</text>
+
+<rect x="520" y="40" width="230" height="120" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/>
+<text x="635" y="72" text-anchor="middle" font-weight="600" font-size="15">Daemon</text>
+<text x="635" y="96" text-anchor="middle" fill="var(--mute)">1 cho cả máy</text>
+<text x="635" y="118" text-anchor="middle" fill="var(--mute)">hàng đợi theo file</text>
+<text x="635" y="138" text-anchor="middle" fill="var(--mute)">notes, Activity log</text>
+
+<rect x="490" y="240" width="290" height="130" rx="12" fill="var(--claytint)" stroke="var(--clay)" stroke-width="1.8"/>
+<text x="635" y="272" text-anchor="middle" font-weight="600" font-size="15">Engine page</text>
+<text x="635" y="296" text-anchor="middle">Chrome headless</text>
+<text x="635" y="318" text-anchor="middle" fill="var(--clay)" font-weight="600">drawio, không sửa</text>
+<text x="635" y="340" text-anchor="middle">bridge.js: validate, rollback</text>
+
+<rect x="830" y="270" width="150" height="70" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/>
+<text x="905" y="300" text-anchor="middle" font-weight="600" font-size="15">file .drawio</text>
+<text x="905" y="322" text-anchor="middle" fill="var(--mute)">trong repo</text>
+
+<rect x="490" y="440" width="290" height="80" rx="12" fill="var(--claytint)" stroke="var(--clay)" stroke-width="1.8"/>
+<text x="635" y="470" text-anchor="middle" font-weight="600" font-size="15">Tab editor</text>
+<text x="635" y="494" text-anchor="middle"><tspan fill="var(--clay)" font-weight="600">drawio UI</tspan> + header, notes, Activity</text>
+
+<circle cx="300" cy="470" r="14" fill="none" stroke="var(--ink)" stroke-width="1.4"/>
+<path d="M276 516q24-34 48 0" fill="none" stroke="var(--ink)" stroke-width="1.4"/>
+<text x="300" y="536" text-anchor="middle" font-weight="600">Bạn</text>
+
+<line x1="230" y1="100" x2="288" y2="100" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="259" y="90" text-anchor="middle" fill="var(--mute)" font-size="12">stdio</text>
+<line x1="460" y1="100" x2="518" y2="100" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="489" y="90" text-anchor="middle" fill="var(--mute)" font-size="12">socket</text>
+<line x1="635" y1="160" x2="635" y2="238" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="645" y="204" fill="var(--mute)" font-size="12">playwright: applyOps</text>
+<line x1="780" y1="295" x2="828" y2="295" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="804" y="285" text-anchor="middle" fill="var(--mute)" font-size="12">ghi</text>
+<path d="M905 340V395H782" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a1)"/>
+<text x="905" y="412" text-anchor="middle" fill="var(--mute)" font-size="12">file đổi: tải lại</text>
+<line x1="600" y1="370" x2="600" y2="438" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="590" y="410" text-anchor="end" fill="var(--mute)" font-size="12">diff qua WebSocket</text>
+<line x1="680" y1="440" x2="680" y2="372" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="690" y="410" fill="var(--mute)" font-size="12">sửa của bạn</text>
+<line x1="326" y1="480" x2="488" y2="480" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a1)"/>
+<text x="407" y="470" text-anchor="middle" fill="var(--mute)" font-size="12">mở link 1 lần</text>
+</g>
+</svg>
+</div>
+<figcaption>Hai ô màu đất nung là nơi drawio thật đang chạy: một bản headless làm engine cho agent, một bản UI trong tab cho bạn. Mọi thứ còn lại là lớp Diagent thêm vào, chỉ chạy trên 127.0.0.1.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="quan-he"><div class="wrap">
+<h2>Diagent xây trên drawio, không phải fork</h2>
+<p>drawio nằm trong repo dưới dạng git submodule, đúng bản phát hành 32.8.3, không sửa dòng nào. Mọi thay đổi đi qua cấu hình, tham số URL và script nạp thêm. Khi drawio ra bản mới, Diagent chỉ đổi phiên bản và sha256 đã ghim.</p>
+<div class="stackbars">
+<div class="layer"><b>Plugin Claude Code</b><span>Skill <code>diagramming</code> với checklist 6 loại sơ đồ, <code>review</code>, <code>doctor</code>, agent reviewer chỉ đọc, hook chặn sửa XML thô</span></div>
+<div class="layer"><b>MCP và daemon</b><span>6 tool, hàng đợi theo file, khoá 1 daemon mỗi máy, lưu atomic, theo dõi file, ghi chú, Activity log, tải drawio lần đầu</span></div>
+<div class="layer"><b>Đồng bộ và editor</b><span>Tab là bản sao của engine qua <code>diffPages</code>/<code>patchPages</code>, header, badge notes, sidebar Activity, phím kiểu Excalidraw, brand Diagent</span></div>
+<div class="layer"><b>bridge.js</b><span>API ổn định trên drawio: applyOps, getSpec, snapshot, waypoint, ghim, layout ELK có scope, rollback cả patch khi lỗi</span></div>
+<div class="layer dw"><b>drawio 32.8.3</b><span>mxGraph, editor UI, hàng nghìn shape (AWS4, Azure, GCP...), layout ELK, diff/patch trang, export, undo. Dùng nguyên, không sửa</span></div>
+</div>
+</div></section>
+
+<section class="band alt" id="vong-agent"><div class="wrap">
+<h2>Sinh một lần so với sửa nhiều vòng</h2>
+<p>MCP chính thức của drawio (<code>jgraph/drawio-mcp</code>) cho agent sinh XML, CSV hoặc Mermaid rồi mở ra. Diagent cho agent đọc, sửa từng phần, nhìn kết quả và sửa tiếp, trên sơ đồ bạn đang mở.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 400" role="img" aria-label="So sánh: drawio MCP chính thức sinh sơ đồ một lần, Diagent chạy vòng đọc, patch, chụp ảnh, kiểm tra, ghi chú">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+<g font-family="Inter,system-ui,sans-serif" font-size="13" fill="var(--ink)">
+<text x="20" y="30" font-weight="600" font-size="16" font-family="Source Serif 4,Georgia,serif">drawio MCP chính thức</text>
+<rect x="20" y="60" width="130" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="85" y="93" text-anchor="middle">Yêu cầu</text>
+<rect x="190" y="60" width="150" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="265" y="85" text-anchor="middle">Agent sinh</text><text x="265" y="103" text-anchor="middle" fill="var(--mute)">XML / CSV / Mermaid</text>
+<rect x="380" y="60" width="130" height="56" rx="10" fill="var(--claytint)" stroke="var(--clay)" stroke-width="1.6"/><text x="445" y="93" text-anchor="middle">Mở trong drawio</text>
+<line x1="150" y1="88" x2="188" y2="88" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/>
+<line x1="340" y1="88" x2="378" y2="88" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/>
+<path d="M445 116V160H265V118" fill="none" stroke="var(--clay)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a2)"/>
+<text x="355" y="180" text-anchor="middle" fill="var(--clay)">muốn sửa: sinh lại toàn bộ, chỉnh tay bị ghi đè</text>
+
+<line x1="540" y1="20" x2="540" y2="390" stroke="var(--line)" stroke-width="1.4"/>
+
+<text x="570" y="30" font-weight="600" font-size="16" font-family="Source Serif 4,Georgia,serif">Diagent</text>
+<rect x="570" y="60" width="150" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="645" y="85" text-anchor="middle" font-weight="600">get_diagram</text><text x="645" y="103" text-anchor="middle" fill="var(--mute)">spec gọn</text>
+<rect x="820" y="60" width="160" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="900" y="85" text-anchor="middle" font-weight="600">patch_diagram</text><text x="900" y="103" text-anchor="middle" fill="var(--mute)">validate, rollback</text>
+<rect x="820" y="200" width="160" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="900" y="225" text-anchor="middle" font-weight="600">screenshot</text><text x="900" y="243" text-anchor="middle" fill="var(--mute)">agent tự nhìn</text>
+<rect x="570" y="200" width="150" height="56" rx="10" fill="var(--sagetint)" stroke="var(--sage)" stroke-width="1.6"/><text x="645" y="225" text-anchor="middle" font-weight="600">checklist</text><text x="645" y="243" text-anchor="middle" fill="var(--mute)">theo loại sơ đồ</text>
+<rect x="570" y="320" width="150" height="56" rx="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.4"/><text x="645" y="345" text-anchor="middle" font-weight="600">add_note</text><text x="645" y="363" text-anchor="middle" fill="var(--mute)">báo bạn</text>
+<rect x="820" y="320" width="160" height="56" rx="10" fill="var(--claytint)" stroke="var(--clay)" stroke-width="1.6"/><text x="900" y="345" text-anchor="middle" font-weight="600">Tab của bạn</text><text x="900" y="363" text-anchor="middle" fill="var(--mute)">thấy live, sửa song song</text>
+<line x1="720" y1="88" x2="818" y2="88" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/><text x="769" y="78" text-anchor="middle" fill="var(--mute)" font-size="12">lập kế hoạch</text>
+<line x1="900" y1="116" x2="900" y2="198" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/>
+<line x1="820" y1="228" x2="722" y2="228" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/>
+<path d="M720 214Q770 150 818 100" fill="none" stroke="var(--clay)" stroke-width="1.6" marker-end="url(#a2)"/><text x="748" y="160" fill="var(--clay)" font-size="12" font-weight="600">còn lỗi: sửa</text>
+<line x1="645" y1="256" x2="645" y2="318" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/><text x="655" y="292" fill="var(--mute)" font-size="12">đạt</text>
+<line x1="720" y1="348" x2="818" y2="348" stroke="var(--ink)" stroke-width="1.4" marker-end="url(#a2)"/>
+<path d="M980 348H992V88H982" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a2)"/>
+</g>
+</svg>
+</div>
+<figcaption>Bên trái là luồng một chiều: muốn sửa thì sinh lại. Bên phải là vòng mà skill <code>diagramming</code> dạy agent; mũi tên đất nung là bước tự sửa khi checklist còn lỗi. Đường nét đứt bên phải là chỉnh sửa của bạn trên tab quay về engine.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="tinh-nang"><div class="wrap">
+<h2>Ai có gì: drawio mạnh ở editor, Diagent mạnh ở vòng agent</h2>
+<p class="small">Cột drawio MCP dựa trên khảo sát lúc viết plan, chưa đo trực tiếp. "Kế thừa" nghĩa là Diagent có vì chạy nguyên drawio bên dưới.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Tính năng</th><th>drawio</th><th>drawio MCP chính thức</th><th>Diagent</th></tr></thead>
+<tbody id="feat"></tbody>
+</table>
+</div>
+</div></section>
+
+<section class="band alt" id="khac-biet"><div class="wrap">
+<h2>Mỗi bên đơn giản hơn ở một chỗ</h2>
+<div class="two">
+<div><h3>drawio và MCP chính thức đơn giản hơn</h3><ul>
+<li>Không cần Chrome, không daemon, không tải 54,5 MB lần đầu.</li>
+<li>Chạy trên web, desktop, claude.ai. Diagent hiện chỉ chạy với Claude Code trên máy.</li>
+<li>Do jgraph duy trì, luôn là drawio mới nhất. Diagent tự nâng phiên bản đã ghim.</li>
+<li>Có cloud (Google Drive, OneDrive...), cộng tác realtime, app desktop: Diagent tắt hết, chỉ file local.</li>
+<li>Cần một sơ đồ nhanh rồi thôi: sinh từ Mermaid hay CSV là đủ.</li>
+</ul></div>
+<div><h3>Diagent đơn giản hơn cho agent và cho bạn</h3><ul>
+<li>Agent đọc spec gọn và gửi patch nhỏ, không phải đọc và viết lại XML dài.</li>
+<li>Patch hỏng không làm hỏng file: bridge kiểm tra và rollback cả patch.</li>
+<li>Agent tự nhìn kết quả bằng screenshot và sửa theo checklist trước khi báo xong.</li>
+<li>Bạn và agent sửa cùng một sơ đồ: mỗi patch là một bước undo, cell đã ghim agent không đụng.</li>
+<li>Bạn thấy agent đang làm gì (Activity) và nó muốn bạn quyết gì (notes). Dữ liệu không rời máy.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section class="band" id="trang-thai"><div class="wrap">
+<h2>Lõi và bản plugin đã chạy; còn 4 việc P0</h2>
+<p>Mỗi hạng mục dưới đây có test hoặc bằng chứng trong <code>evidence/</code>. Thanh là tỉ lệ việc đã xong trong hạng mục, ước theo số đầu việc.</p>
+<div class="status" id="st"></div>
+<div class="list">
+<section><h3>Đã xong</h3><ul id="done"></ul></section>
+<section class="todo"><h3>Chưa xong</h3><ul id="todo"></ul></section>
+</div>
+<p class="small" style="margin-top:28px">Số test: spec 20, bridge 40, mcp 15, plugin 108, daemon 58, web 44. Typecheck sạch, E2E và <code>pnpm test:plugin-install</code> pass. Cập nhật 12/12/2026.</p>
+</div></section>
+
+<script>
+{
+const Y='<span class="y">Có</span>',N='<span class="n">Không</span>',I='<span class="y">Kế thừa</span>';
+const P=t=>`<span class="p">${t}</span>`;
+const rows=[
+['Editor và nội dung'],
+['Editor vẽ tay đầy đủ',Y,'Mở drawio để xem',I+' (tab editor)'],
+['Thư viện shape AWS, Azure, GCP...',Y,Y,I+', agent dùng qua style'],
+['Layout tự động (ELK)',Y,'Không rõ',I+', có scope và tôn trọng cell ghim'],
+['Export PNG, SVG, PDF ra file',Y,'Không rõ',P('Chưa: mới có screenshot cho agent')],
+['Nhập Mermaid, CSV',Y,Y,I+' trong editor, chưa có qua MCP'],
+['Lưu cloud, cộng tác realtime',Y,N,N+' (cố ý: chỉ file local)'],
+['App desktop',Y,N,N+' (để v2)'],
+['Agent'],
+['Sửa từng phần bằng patch có cấu trúc',N,N+', sinh lại toàn bộ',Y],
+['Spec gọn thay cho XML',N,N,Y+', '+P('chưa đo token')],
+['Validate và rollback cả patch',N,N,Y],
+['Agent tự xem ảnh sơ đồ',N,N,Y+' (screenshot)'],
+['Đọc selection của người dùng',N,N,P('Chưa: get_selection')],
+['Waypoint và cổng ra vào của edge',Y+' (tay)',N,Y+' qua patch'],
+['Tìm icon theo tên',Y+' (ô tìm)',N,P('Chưa: search_shapes')],
+['Làm việc chung với người'],
+['Sync live giữa agent và tab',N,N,Y],
+['Mỗi patch là một bước undo',N,N,Y],
+['Ghim cell người dùng đã chỉnh',N,N,Y],
+['Ghi chú của agent trên header',N,N,Y],
+['Activity log: agent đang làm gì',N,N,Y],
+['Sửa offline rồi gộp lại',Y+' (app)',N,P('Chưa: bị ghi đè khi nối lại')],
+['Chất lượng và an toàn'],
+['Checklist theo loại sơ đồ',N,N,Y+' (6 loại)'],
+['Agent reviewer chỉ đọc',N,N,Y],
+['Chặn sửa XML thô',N,N,Y+' (hook)'],
+['Dữ liệu chỉ ở máy',Y+' (bản offline)','Qua mcp.draw.io',Y],
+['Phân phối'],
+['Cài đặt','Web hoặc desktop','Connector, plugin','Plugin Claude Code, 2 lệnh'],
+['Chạy trên claude.ai web',Y,Y,N],
+['Windows',Y,Y,P('Chưa')]
+];
+document.getElementById('feat').innerHTML=rows.map(r=>r.length===1?`<tr class="grp"><td colspan="4">${r[0]}</td></tr>`:`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
+
+const st=[['Engine, bridge, MCP',6,8],['Tab editor và đồng bộ',7,9],['Plugin: skill, hook, reviewer',6,6],['Ship plugin qua marketplace',5,8],['Chất lượng: đo và eval',1,3],['Phạm vi v1',0,5]];
+document.getElementById('st').innerHTML=st.map(([n,d,t])=>`<div class="row"><span>${n}</span><div class="bar"><i style="width:${Math.round(d/t*100)}%"></i></div><em>${d}/${t}</em></div>`).join('');
+
+const done=['drawio 32.8.3 làm submodule, không sửa lõi; daemon chạy drawio trong Chrome headless','Bridge: 7 thao tác, rollback, chặn ID trùng và edge treo, ghim, layout ELK 8 kiểu có scope, waypoint','MCP: get_diagram, patch_diagram, screenshot, open_in_editor, add_note, clear_notes; timeout, khoá 1 daemon','Tab editor sync 2 chiều, mỗi patch 1 bước undo, nhiều tab hội tụ, lưu atomic, theo dõi file','Header: tên file, trạng thái lưu, trạng thái agent, badge notes; sidebar Activity (Cmd+Shift+X)','Bảo mật: link mở 1 lần, cookie HttpOnly, kiểm tra Origin và Host, không token trên URL','Plugin: skill diagramming với checklist 6 loại, review, doctor, agent reviewer, hook chặn XML thô','Ship: marketplace.json, bundle 2 MB, tự tải drawio có sha256, pnpm test:plugin-install cài thật vào cache','Gỡ lint theo quyết định; sửa 14 lỗi từ 2 đợt review','Thử thực tế: vẽ lại kiến trúc AWS hoá đơn bằng icon AWS, màu theo phase, flow animation'];
+const todo=['P0: tool get_selection','P0: tool export ra SVG, PNG, PDF','P0: đo token spec so với XML','P0: hàng đợi offline của tab, sửa đua với tải lại file','Ship: chốt GitHub owner và push, license, chạy test --claude, giữ hay bỏ bin/','Nên có: search_shapes để tìm icon theo tên','Notes và Activity mất khi daemon restart','v1: xem trước thay đổi của agent, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID','v2: app desktop, extension VS Code, Windows'];
+const li=a=>a.map(t=>`<li>${t}</li>`).join('');
+document.getElementById('done').innerHTML=li(done);document.getElementById('todo').innerHTML=li(todo);
+}
+</script>
+</body>
+</html>
