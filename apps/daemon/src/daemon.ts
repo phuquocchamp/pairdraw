@@ -286,7 +286,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         const file = fileOf(params);
         touch(params.session, file);
         const page = typeof params.page === "string" ? params.page : undefined;
-        const png = await serial(file, () => engine.screenshot(file, { page }));
+        const png = await serial(file, () => engine.screenshot(file, { page, labels: params.labels === true }));
         return { png: png.toString("base64") };
       }
       case "export": {

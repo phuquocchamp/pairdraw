@@ -27,7 +27,7 @@ export type ShapeHit = { title: string; style: Record<string, string>; w: number
 export interface EngineApi {
   applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
   getSpec(file: string): Promise<DiagramSpec>;
-  screenshot(file: string, opts?: { page?: string }): Promise<Buffer>;
+  screenshot(file: string, opts?: { page?: string; labels?: boolean }): Promise<Buffer>; // labels: draw each cell id on the image
   export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer>;
   searchShapes(query: string, limit: number): Promise<ShapeHit[]>;
   sync?: EngineSync;

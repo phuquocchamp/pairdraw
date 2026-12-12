@@ -85,4 +85,14 @@ describe("export_diagram", () => {
     expect((await call({ file, format: "png", page: "nope" })).body).toMatch(/unknown page/);
     expect((await call({ file, format: "png", scale: 9 })).error).toBe(true);
   });
+
+  it("screenshot with labels draws every cell id on the image, same size as without", async () => {
+    const aws = join(dir, "aws.drawio");
+    copyFileSync(fileURLToPath(new URL("../../../evidence/I4-token-benchmark/fixtures/aws-invoice.drawio", import.meta.url)), aws);
+    const shot = async (labels: boolean) => Buffer.from(((await mcp.callTool({ name: "screenshot", arguments: { file: aws, labels } })) as any).content[0].data, "base64");
+    const plain = await shot(false), labelled = await shot(true);
+    expect(pngSize(labelled)).toEqual(pngSize(plain));
+    expect(labelled.equals(plain)).toBe(false);
+    writeFileSync(join(EVIDENCE, "screenshot-labels.png"), labelled);
+  });
 });

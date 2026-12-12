@@ -48,11 +48,16 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
   server.registerTool(
     "screenshot",
     {
-      description: "Render one page of a diagram as a PNG image (default: the first page).",
-      inputSchema: { file: File, page: z.string().optional().describe("page id from get_diagram") },
+      description:
+        "Render one page of a diagram as a PNG image (default: the first page). With labels, every cell's id is drawn on it (nodes at their top left corner, edges at their middle), so you can name the exact cell you see.",
+      inputSchema: {
+        file: File,
+        page: z.string().optional().describe("page id from get_diagram"),
+        labels: z.boolean().optional().describe("draw cell ids on the image"),
+      },
     },
-    async ({ file, page }) => {
-      const { png } = await call("screenshot", { file, page });
+    async ({ file, page, labels }) => {
+      const { png } = await call("screenshot", { file, page, labels });
       return { content: [{ type: "image" as const, data: png, mimeType: "image/png" }] };
     },
   );

@@ -44,6 +44,39 @@ const CAPTURE_UI = `(() => {
   });
 })();`;
 
+// Draws each cell's id on the rendered SVG (top left of a node, middle of an edge), so a model reading the image can
+// name the exact cell. Runs in the render page only; the diagram is not changed. Written as a string (see CAPTURE_UI).
+const LABEL_IDS = `((edges) => {
+  const svg = document.querySelector("svg");
+  const NS = "http://www.w3.org/2000/svg";
+  const layer = document.createElementNS(NS, "g");
+  svg.appendChild(layer); // attached first: text length is only measured on rendered text
+  const seen = new Set();
+  for (const g of svg.querySelectorAll("g[data-cell-id]")) {
+    const id = g.getAttribute("data-cell-id");
+    if (id === "0" || id === "1" || seen.has(id)) continue;
+    const shape = g.firstElementChild;
+    if (!shape || shape.getAttribute("data-cell-id")) continue; // a layer or group wrapper: its children get labels
+    let b;
+    try { b = shape.getBBox(); } catch { continue; }
+    if (!b || (b.width === 0 && b.height === 0)) continue;
+    seen.add(id);
+    const edge = edges.includes(id);
+    const x = edge ? b.x + b.width / 2 : b.x, y = edge ? b.y + b.height / 2 : b.y;
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", String(x + 3)); t.setAttribute("y", String(y + 11));
+    t.setAttribute("font-family", "Menlo, monospace"); t.setAttribute("font-size", "10"); t.setAttribute("fill", "#ffffff");
+    t.textContent = id;
+    layer.appendChild(t);
+    const w = t.getComputedTextLength() + 6;
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", String(x)); r.setAttribute("y", String(y)); r.setAttribute("width", String(w)); r.setAttribute("height", "14");
+    r.setAttribute("rx", "2"); r.setAttribute("fill", edge ? "#7a3cff" : "#d1495b"); r.setAttribute("fill-opacity", "0.9");
+    layer.insertBefore(r, t);
+  }
+  return seen.size;
+})`;
+
 export interface EngineOptions {
   port?: number; // default 4801; 0 picks a free port
   webroot?: string;
@@ -227,14 +260,19 @@ export class Engine {
   }
 
   /** PNG of a page (default: the first), rendered by the browser from the engine's SVG export. */
-  async screenshot(file: string, opts: { page?: string } = {}): Promise<Buffer> {
-    return (await this.export(file, { format: "png", page: opts.page })) as Buffer;
+  async screenshot(file: string, opts: { page?: string; labels?: boolean } = {}): Promise<Buffer> {
+    return (await this.export(file, { format: "png", page: opts.page, labels: opts.labels })) as Buffer;
   }
 
   /** SVG (with the file embedded, editable in drawio), PNG or PDF of one page. */
-  async export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer> {
+  async export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number; labels?: boolean }): Promise<Buffer> {
     const p = await this.pageFor(file);
     const svg: string = await p.evaluate(([page, embed]) => (window as any).diagent.snapshot(page, embed), [opts.page ?? null, opts.format === "svg"] as const);
+    let edges: string[] = [];
+    if (opts.labels) {
+      const spec = await this.getSpec(file);
+      edges = (opts.page ? spec.pages.find((x) => x.id === opts.page) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
+    }
     if (opts.format === "svg") return Buffer.from(svg, "utf8");
     // One render page per call: a shared page would let concurrent screenshots overwrite each other.
     const scale = opts.scale ?? 1;
@@ -242,6 +280,7 @@ export class Engine {
     const page = await ctx.newPage();
     try {
       await page.setContent(`<!doctype html><html><head><style>@page{margin:0}html,body{margin:0;background:#fff}svg{display:block}</style></head><body>${svg}</body></html>`);
+      if (opts.labels) await page.evaluate(`(${LABEL_IDS})(${JSON.stringify(edges)})`);
       const el = page.locator("svg").first();
       if (opts.format === "png") return await el.screenshot();
       const box = (await el.boundingBox())!;
