@@ -65,6 +65,32 @@ describe("header: file name, save state, notes badge", () => {
     await dark.context.close();
   });
 
+  it("puts the agent pill and the notes badge in the toolbar row, so they stay visible when the header collapses", async () => {
+    const file = join(dir, "collapse.drawio");
+    writeFileSync(file, MESSY);
+    const { page, context } = await openTab(browser, live.l!.daemon, file);
+    const right = page.locator(".dg-right");
+    expect(await right.evaluate((e) => e.parentElement!.classList.contains("geToolbarEnd"))).toBe(true);
+    expect(await right.evaluate((e) => e.nextElementSibling?.classList.contains("geButton"))).toBe(true); // before fullscreen
+    expect(await page.locator(".dg-pill").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
+    expect(await page.locator(".dg-notes").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
+
+    // the chevron (last button of the end group) collapses the menubar row
+    await page.locator(".geToolbarEnd > a.geButton").last().click();
+    await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
+    await page.waitForTimeout(400); // the collapse transition
+    expect(await page.locator(".dg-pill").isVisible()).toBe(true);
+    expect(await page.locator(".dg-notes").isVisible()).toBe(true);
+    await page.locator(".dg-notes").click();
+    const badge = (await page.locator(".dg-notes").boundingBox())!;
+    const panel = (await page.locator(".dg-panel").boundingBox())!;
+    expect(panel.y).toBeGreaterThan(badge.y + badge.height);
+    expect(panel.y).toBeLessThan(badge.y + badge.height + 20);
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: join(EVIDENCE, "header-collapsed.png") });
+    await context.close();
+  });
+
   it("save state: Saving then Saved after an edit, Changed on disk after an external rewrite", async () => {
     const file = join(dir, "states.drawio");
     writeFileSync(file, MESSY);

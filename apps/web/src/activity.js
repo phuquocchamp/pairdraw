@@ -14,7 +14,7 @@
     '.dg-act { white-space: normal; color: light-dark(var(--text-color), var(--dark-text-color)); font-size: 12px; }',
     '.dg-act-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 0 10px 8px; border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); background: inherit; }',
     '.dg-act-title { font-weight: 600; flex: 1; }',
-    '.dg-act-btn { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 11px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }',
+    '.dg-act-btn { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }',
     '.dg-act-btn:hover, .dg-act-btn[aria-pressed="true"], .dg-act-btn[aria-expanded="true"] { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
     '.dg-act-btn:focus-visible, .dg-act-row:focus-visible { outline: 2px solid light-dark(var(--focus-color), var(--dark-focus-color)); outline-offset: 1px; }',
     '.dg-act-list { padding: 4px; }',

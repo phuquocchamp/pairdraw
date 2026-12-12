@@ -1,6 +1,7 @@
 // Header of the tab editor (appended to PreConfig.js after sync.js; runtime only, vendor/drawio is untouched).
 //   Title spot: real file name (full path on hover) and the save state.
-//   Right of the menubar row: agent status pill and the agent notes badge with its panel.
+//   Right of the toolbar row, before drawio's fullscreen/format/collapse buttons: agent status pill and the agent
+//   notes badge with its panel. Not in the menubar row: collapsing the header (^) hides that row.
 // Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
 // Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
 (function () {
@@ -18,8 +19,8 @@
     '.dg-save[data-state="saving"] .dg-dot { background: light-dark(#c98a00, #e0a526); }',
     '.dg-save[data-state="changed-on-disk"] .dg-dot { background: light-dark(#0b57d0, #52a5f6); }',
     '.dg-save[data-state="offline"] .dg-dot { background: transparent; border: 1.5px solid light-dark(#d13438, #f1707b); }',
-    '.dg-right { position: absolute; right: 12px; top: 32px; height: 30px; display: flex; align-items: center; gap: 8px; font-size: 12px; z-index: 1; }',
-    '.dg-pill, .dg-notes { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 11px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; }',
+    '.dg-right { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-size: 12px; white-space: nowrap; }',
+    '.dg-pill, .dg-notes { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 4px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; }',
     '.dg-pill .dg-dot { background: #9aa0a6; }',
     '.dg-pill[data-online="true"] .dg-dot { background: #2BD48F; }',
     '.dg-pill[data-state="pulsing"] .dg-dot { animation: dg-pulse 1.1s ease-out infinite; }',
@@ -30,7 +31,7 @@
     '.dg-notes[data-count]:not([data-count="0"]) .dg-dot { background: #2BD48F; }',
     '.dg-notes:hover, .dg-notes[aria-expanded="true"] { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
     '.dg-notes:focus-visible, .dg-note:focus-visible { outline: 2px solid light-dark(var(--focus-color), var(--dark-focus-color)); outline-offset: 1px; }',
-    '.dg-panel { position: absolute; right: 12px; top: 62px; width: 380px; max-height: min(60vh, 480px); overflow-y: auto; box-sizing: border-box; padding: 4px; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 6px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 12px; z-index: 2000; white-space: normal; }',
+    '.dg-panel { position: fixed; width: 380px; max-height: min(60vh, 480px); overflow-y: auto; box-sizing: border-box; padding: 4px; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 6px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 12px; z-index: 2000; white-space: normal; }',
     '.dg-panel[hidden] { display: none; }',
     '.dg-empty { padding: 10px 8px; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
     '.dg-note { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }',
@@ -114,8 +115,14 @@
     panel.setAttribute('aria-label', 'Agent notes');
     right.appendChild(pill);
     right.appendChild(badge);
-    ui.menubarContainer.appendChild(right);
-    H.right = right; // activity.js adds its button here
+    // drawio adds its end group (fullscreen, format, collapse) to the toolbar and may rebuild the toolbar
+    function place() {
+      var end = ui.toolbarContainer.querySelector('.geToolbarEnd');
+      if (end && right.parentNode !== end) end.insertBefore(right, end.firstChild);
+    }
+    place();
+    new MutationObserver(place).observe(ui.toolbarContainer, { childList: true, subtree: true });
+    H.right = right;
     ui.menubarContainer.parentNode.appendChild(panel); // not in the menubar: it clips its children
 
     var pulseUntil = 0;
@@ -187,6 +194,11 @@
       if (!panel.hidden) renderPanel();
     }
     function togglePanel(open) {
+      if (open) { // under the badge, right aligned to it
+        var b = badge.getBoundingClientRect();
+        panel.style.top = (b.bottom + 6) + 'px';
+        panel.style.right = Math.max(8, window.innerWidth - b.right) + 'px';
+      }
       panel.hidden = !open;
       badge.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) renderPanel();
