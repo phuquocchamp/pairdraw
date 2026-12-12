@@ -169,6 +169,7 @@ describe("per-file serial queue", () => {
       getSpec: (f: string): Promise<DiagramSpec> => engine.getSpec(f),
       screenshot: (f: string) => engine.screenshot(f),
       export: (f: string, o: { format: "svg" | "png" | "pdf" }) => engine.export(f, o),
+      searchShapes: (q: string, n: number) => engine.searchShapes(q, n),
     };
     const { d } = await start(slow);
     const c = await rpcClient(d.socketPath);

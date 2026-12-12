@@ -302,6 +302,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         await writeAtomic(out, data);
         return { out, format, bytes: data.length };
       }
+      case "searchShapes": {
+        const query = typeof params?.query === "string" ? params.query.trim() : "";
+        if (!query || query.length > 200) throw new Error("query is required, at most 200 characters");
+        const limit = params.limit === undefined ? 10 : Number(params.limit);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("limit must be an integer from 1 to 50");
+        if (typeof params.session === "string") hub.touchAgent(params.session);
+        return { results: await engine.searchShapes(query, limit) };
+      }
       case "session.status": {
         const key = typeof params?.session === "string" && params.session ? params.session : "default";
         const files = [...(sessions.get(key)?.files ?? [])];

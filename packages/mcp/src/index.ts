@@ -71,6 +71,18 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     async (args) => text(await call("export", args)),
   );
   server.registerTool(
+    "search_shapes",
+    {
+      description:
+        "Search drawio's shape libraries (AWS, Azure, GCP, Kubernetes, network, UML, BPMN, basic shapes and more) by name, offline. Each result has a title, a style and a size: use them as they are in addNode (style, geometry.w and geometry.h) to get that exact icon.",
+      inputSchema: {
+        query: z.string().trim().min(1).max(200).describe('e.g. "lambda", "s3 bucket", "kubernetes pod", "database"'),
+        limit: z.number().int().min(1).max(50).optional().describe("default 10"),
+      },
+    },
+    async (args) => text(await call("searchShapes", args)),
+  );
+  server.registerTool(
     "add_note",
     {
       description:

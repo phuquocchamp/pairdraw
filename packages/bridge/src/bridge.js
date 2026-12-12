@@ -111,8 +111,8 @@
     if (m.shape === 'cylinder3' || m.shape === 'cylinder') return 'cylinder';
     if (m.shape === 'umlActor') return 'actor';
     if (m.shape === 'cloud') return 'cloud';
-    if (p.order[0] === 'ellipse') return 'ellipse';
-    if (p.order[0] === 'rhombus') return 'rhombus';
+    if (p.order[0] === 'ellipse' || m.shape === 'ellipse') return 'ellipse';
+    if (p.order[0] === 'rhombus' || m.shape === 'rhombus') return 'rhombus';
     if (p.order[0] === 'text') return 'text';
     if (m.rounded === '1') return 'rounded';
     return 'rect';
@@ -523,11 +523,56 @@
     return true;
   }
 
+  // drawio's own shape search (the sidebar's built-in index of every library, offline). Its results are closures that
+  // build a sidebar thumbnail; they are run with the thumbnail builders swapped for a recorder, which yields the exact
+  // cells, style and size drawio would insert. Bare style tokens (named styles such as "ellipse" or "image") are spelled
+  // out from the stylesheet, so the style round-trips through addNode's key/value style.
+  function resolveStyle(style) {
+    var p = parseStyle(style), out = {}, sheet = graph().getStylesheet().styles;
+    p.order.forEach(function (k) {
+      if (p.map[k] != null) return;
+      var named = sheet[k];
+      if (named) Object.keys(named).forEach(function (n) { if (!(n in out) && typeof named[n] !== 'object' && typeof named[n] !== 'function') out[n] = String(named[n]); });
+      else if (!('shape' in p.map)) out.shape = k;
+    });
+    p.order.forEach(function (k) { if (p.map[k] != null) out[k] = p.map[k]; });
+    Object.keys(out).forEach(function (k) { if (/[;=]/.test(k) || out[k].indexOf(';') >= 0 || k === PIN_KEY) delete out[k]; });
+    return out;
+  }
+  function searchShapes(query, limit) {
+    var sb = getUi().sidebar;
+    return new Promise(function (resolve, reject) {
+      sb.searchEntries(String(query), limit, 0, function (results) {
+        var out = [], seen = {};
+        var origV = sb.createVertexTemplateFromCells, origE = sb.createEdgeTemplateFromCells;
+        var rec = function (cells, w, h, title) { return { cells: cells, w: w, h: h, title: title }; };
+        sb.createVertexTemplateFromCells = rec;
+        sb.createEdgeTemplateFromCells = rec;
+        try {
+          results.forEach(function (fn) {
+            var r;
+            try { r = fn(); } catch (e) { return; }
+            if (!r || !r.cells || r.cells.length !== 1 || !r.cells[0].vertex) return; // single shapes only, no edges or templates
+            var style = r.cells[0].getStyle() || '';
+            if (seen[style]) return;
+            seen[style] = true;
+            var g = r.cells[0].getGeometry();
+            out.push({ title: r.title || '', style: resolveStyle(style), w: g ? g.width : r.w, h: g ? g.height : r.h });
+          });
+        } finally {
+          sb.createVertexTemplateFromCells = origV;
+          sb.createEdgeTemplateFromCells = origE;
+        }
+        resolve(out.slice(0, limit));
+      }, function (e) { reject(new Error(String(e))); }, true);
+    });
+  }
+
   function undoDepth() { return getUi().editor.undoManager.indexOfNextAdd; }
   function undo() { getUi().editor.undoManager.undo(); }
 
   window.diagent = {
     applyOps: applyOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
-    exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo
+    exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo, searchShapes: searchShapes
   };
 })();

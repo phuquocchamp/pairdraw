@@ -122,10 +122,9 @@ export class Engine {
     this.startupMs = performance.now() - t0;
   }
 
-  /** Opens a file in its own engine page. The .drawio on disk is the source of truth. */
-  async open(file: string): Promise<void> {
+  // A drawio page with the bridge and the sync script loaded, no file yet.
+  private async enginePage(): Promise<Page> {
     if (!this.context) await this.start();
-    await this.close1(file);
     const page = await this.context!.newPage();
     try {
       page.on("pageerror", (e) => console.error("[drawio pageerror]", e.message));
@@ -136,6 +135,29 @@ export class Engine {
         null, { timeout: 30000 });
       await page.addScriptTag({ content: this.bridgeSource! });
       await page.addScriptTag({ content: this.syncSource! });
+      return page;
+    } catch (e) {
+      await page.close().catch(() => {});
+      throw e;
+    }
+  }
+
+  private searchPage?: Promise<Page>;
+  /** drawio's built-in shape search, in a page of its own (no file). */
+  async searchShapes(query: string, limit: number): Promise<{ title: string; style: Record<string, string>; w: number; h: number }[]> {
+    this.searchPage ??= this.enginePage().catch((e) => {
+      this.searchPage = undefined;
+      throw e;
+    });
+    const page = await this.searchPage;
+    return page.evaluate(([q, n]) => (window as any).diagent.searchShapes(q, n), [query, limit] as const);
+  }
+
+  /** Opens a file in its own engine page. The .drawio on disk is the source of truth. */
+  async open(file: string): Promise<void> {
+    await this.close1(file);
+    const page = await this.enginePage();
+    try {
       const text = await this.readDisk(file);
       await page.evaluate((x) => { (window as any).diagent.loadXml(x); (window as any).diagentSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
       this.disk.set(file, text);
@@ -267,6 +289,7 @@ export class Engine {
     await new Promise<void>((ok) => (server ? server.close(() => ok()) : ok()));
     this.pages.clear();
     this.disk.clear();
+    this.searchPage = undefined;
     this.browser = this.context = this.server = undefined;
   }
 
@@ -308,6 +331,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
     getSpec: (file) => engine.getSpec(file),
     screenshot: (file, opts) => engine.screenshot(file, opts),
     export: (file, opts) => engine.export(file, opts),
+    searchShapes: (query, limit) => engine.searchShapes(query, limit),
     sync,
     close: () => engine.close(),
   };

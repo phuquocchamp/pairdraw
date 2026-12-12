@@ -21,11 +21,15 @@ export interface EngineSync {
   save(file: string): Promise<void>;
 }
 
+// One shape of drawio's libraries: pass style and the size to addNode as they are.
+export type ShapeHit = { title: string; style: Record<string, string>; w: number; h: number };
+
 export interface EngineApi {
   applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
   getSpec(file: string): Promise<DiagramSpec>;
   screenshot(file: string, opts?: { page?: string }): Promise<Buffer>;
   export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer>;
+  searchShapes(query: string, limit: number): Promise<ShapeHit[]>;
   sync?: EngineSync;
   close?(): Promise<void>; // releases the browser; the daemon calls it on shutdown
 }
@@ -82,6 +86,11 @@ export class FakeEngine implements EngineApi {
 
   async screenshot(_file: string): Promise<Buffer> {
     return PNG_1X1;
+  }
+
+  async searchShapes(query: string, limit: number): Promise<ShapeHit[]> {
+    const all: ShapeHit[] = [{ title: "Lambda", style: { shape: "mxgraph.aws4.resourceIcon", resIcon: "mxgraph.aws4.lambda" }, w: 78, h: 78 }];
+    return all.filter((s) => s.title.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
   }
 
   async export(_file: string, opts: { format: "svg" | "png" | "pdf" }): Promise<Buffer> {
