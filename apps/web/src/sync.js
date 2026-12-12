@@ -46,6 +46,16 @@
     S.undoSize = function () { var m = ui.editor.undoManager; return { size: m.history.length, next: m.indexOfNextAdd }; };
 
     function snap() { return ui.clonePages(ui.pages); }
+
+    // The user's selection lives only in tabs (the engine page never has one): report it for get_selection.
+    var selTimer = null;
+    function sendSelection() {
+      clearTimeout(selTimer);
+      selTimer = setTimeout(function () {
+        var ids = graph.getSelectionCells().map(function (c) { return c.id; }).slice(0, 500);
+        post({ t: 'selection', page: ui.currentPage ? ui.currentPage.getId() : null, ids: ids });
+      }, 100);
+    }
     function post(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 
     // The daemon saves the file. Without this drawio shows "Unsaved changes", asks before leaving and Ctrl+S downloads.
@@ -125,6 +135,7 @@
       pending = 0;
       resyncing = false;
       S.stats.fulls++;
+      sendSelection();
       S.stats.lastFullHash = S.hash() === msg.hash;
       S.notes = msg.notes || [];
       S.agent = msg.agent || S.agent;
@@ -190,6 +201,8 @@
       var save = ui.actions.get('save');
       if (save) save.funct = function () {};
       model.addListener(mxEvent.CHANGE, onLocalChange);
+      graph.getSelectionModel().addListener(mxEvent.CHANGE, sendSelection);
+      ui.editor.addListener('pageSelected', sendSelection);
       connect();
     }, 50);
   });

@@ -9,6 +9,7 @@ import type { DiffResult, EngineApi } from "./engine-api.ts";
 // Protocol (JSON over WS /sync?file=<canonical path>)
 //   tab -> daemon  {t:"hello"} | {t:"resync"}      full state request
 //                  {t:"change", id, diff}           local edit as a drawio pages diff
+//                  {t:"selection", page, ids}       the user's current selection (get_selection)
 //   daemon -> tab  {t:"full", xml, hash, rev, client, reason, notes, agent, status}
 //                  {t:"diff", diff|null, hash, rev, from, id, source}   engine's resulting diff, "from" = client id
 //                  {t:"notes", notes} {t:"agent", online, applying} {t:"status", state}
@@ -42,6 +43,7 @@ export function createHub(opts: HubOptions) {
   const lastSeen = new Map<string, number>(); // MCP session -> ms
   const settleQueued = new Set<string>();
   const watched = new Set<string>();
+  const selections = new Map<Client, { page: string | null; ids: string[]; at: number }>();
   let lastOnline = false;
 
   const send = (c: Client, msg: object) => {
@@ -150,6 +152,10 @@ export function createHub(opts: HubOptions) {
       }
       if (!m || typeof m !== "object") return;
       if (m.t === "hello" || m.t === "resync") void hello(m.t);
+      else if (m.t === "selection" && Array.isArray(m.ids)) {
+        const ids = [...new Set<string>(m.ids.filter((i: unknown): i is string => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500);
+        selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
+      }
       else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
         const d = diffSummary(m.diff);
         const finish = activity.begin(file, { source: "tab", tool: "edit", summary: d.summary, ids: d.ids });
@@ -168,6 +174,7 @@ export function createHub(opts: HubOptions) {
     ws.on("error", () => {});
     ws.on("close", () => {
       rooms.get(file)?.delete(c);
+      selections.delete(c);
       if (rooms.get(file)?.size === 0) rooms.delete(file);
     });
   }
@@ -181,6 +188,17 @@ export function createHub(opts: HubOptions) {
     notes.set(file, list);
     broadcast(file, { t: "notes", notes: list });
     return { ok: true, id: note.id, count: list.length };
+  }
+
+  // The most recent selection among the open tabs of a file (a click in another tab replaces it).
+  function selection(file: string) {
+    const tabs = room(file);
+    let best: { page: string | null; ids: string[]; at: number } | undefined;
+    for (const c of tabs) {
+      const s = selections.get(c);
+      if (s && (!best || s.at >= best.at)) best = s;
+    }
+    return { tabs: tabs.length, page: best?.page ?? null, ids: best?.ids ?? [], at: best?.at ?? null };
   }
 
   function clearNotes(file: string) {
@@ -198,6 +216,7 @@ export function createHub(opts: HubOptions) {
     scheduleSettle,
     addNote,
     clearNotes,
+    selection,
     touchAgent(session: string) {
       lastSeen.set(session, Date.now());
       if (!lastOnline) {
