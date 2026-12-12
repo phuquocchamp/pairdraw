@@ -2,7 +2,7 @@
 //   Ask (Cmd/Ctrl+K, keys.js diagentAsk): a request for the agent about the selection, or the whole diagram.
 //     It goes to the daemon's queue; the agent reads it with get_requests and answers with add_note.
 //   Review: every agent patch stays highlighted until the user accepts it (Alt+Enter: all) or rejects it
-//     (Alt+Backspace: the one in focus, undone like a local edit, so the engine and the file follow). ] and [ move the
+//     (Alt+Backspace: the one in focus and every later one, undone like a local edit, so the engine and the file follow). ] and [ move the
 //     focus between pending patches and select their cells.
 // Needs window.diagentSync from sync.js. Request and note texts are user or agent text: set with textContent only.
 (function () {
@@ -143,7 +143,7 @@
     bar.appendChild(text);
     bar.appendChild(button('[', 'Previous change ([)', function () { focus(-1); }));
     bar.appendChild(button(']', 'Next change (])', function () { focus(1); }));
-    bar.appendChild(button('Reject', 'Reject this change (Alt+Backspace)', reject));
+    bar.appendChild(button('Reject', 'Reject this change and the later ones (Alt+Backspace)', reject));
     bar.appendChild(button('Accept all', 'Accept all changes (Alt+Enter)', accept));
     bar.hidden = true;
     document.body.appendChild(bar);
@@ -185,20 +185,31 @@
       render();
       say('Agent changes accepted');
     }
-    // Undoes one agent patch like a local edit: the model change goes to the daemon and the file, and the patch
-    // leaves the undo history. Later edits of the same cells by the user are undone too where they overlap.
+    // Undoes the focused agent patch like a local edit: the model change goes to the daemon and the file, and the patch
+    // leaves the undo history. Later pending patches may build on it (an edge to a node it added), so they are undone
+    // first, newest first. Later edits of the same cells by the user are undone too where they overlap.
     function reject() {
       if (!S.reviews.length) return;
-      var r = S.reviews.splice(current < 0 ? S.reviews.length - 1 : current, 1)[0];
-      var um = ui.editor.undoManager, at = um.history.indexOf(r.edit);
+      var from = current < 0 ? S.reviews.length - 1 : current;
+      var gone = S.reviews.splice(from, S.reviews.length - from);
+      var um = ui.editor.undoManager;
       graph.clearSelection();
-      r.edit.undo();
-      if (at >= 0) {
-        um.history.splice(at, 1);
-        if (at < um.indexOfNextAdd) um.indexOfNextAdd--;
+      model.beginUpdate();
+      try {
+        for (var i = gone.length - 1; i >= 0; i--) {
+          var at = um.history.indexOf(gone[i].edit);
+          gone[i].edit.undo();
+          if (at >= 0) {
+            um.history.splice(at, 1);
+            if (at < um.indexOfNextAdd) um.indexOfNextAdd--;
+          }
+        }
+      } finally {
+        model.endUpdate();
       }
+      current = S.reviews.length - 1;
       render();
-      say('Agent change rejected');
+      say(gone.length === 1 ? 'Agent change rejected' : gone.length + ' agent changes rejected');
     }
     A.accept = accept;
     A.reject = reject;

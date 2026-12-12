@@ -108,4 +108,25 @@ describe("review of agent changes", () => {
     expect(versions.slice(0, 3)).toEqual(["tab", "agent", "agent"]); // the reject is saved like an edit in the editor
     await context.close();
   });
+
+  it("rejecting an earlier patch also rejects the later ones that may build on it: no dangling edge", async () => {
+    const file = join(dir, "cascade.drawio");
+    writeFileSync(file, XML(node("a", "Alpha", 60, 60)));
+    const { page, context } = await openTab(browser, live.daemon, file);
+    await tool("patch_diagram", { file, ops: [{ op: "addNode", id: "c", label: "Cache", geometry: { x: 60, y: 200, w: 120, h: 60 } }] });
+    await tool("patch_diagram", { file, ops: [{ op: "addEdge", id: "e1", source: "c", target: "a" }] });
+    await until(() => page.locator(".dg-review span").nth(1).innerText(), (t) => t === "Agent change 2 of 2: 1 cell");
+    await page.mouse.click(1000, 700);
+    await page.keyboard.press("[");
+    expect(await page.locator(".dg-review span").nth(1).innerText()).toBe("Agent change 1 of 2: 1 cell");
+    await page.keyboard.press("Alt+Backspace");
+    await until(() => cellsOf(page), (c) => c.map((x) => x.id).join() === "a");
+    expect(await page.locator(".dg-review").isVisible()).toBe(false);
+    const text = await until(() => readFileSync(file, "utf8"), (x) => !x.includes('id="c"') && !x.includes('id="e1"'), 8000);
+    expect(text).not.toMatch(/source="c"|target="c"/);
+    const spec = await tool("get_diagram", { file });
+    const ids = new Set(spec.pages[0].nodes.map((n: any) => n.id));
+    for (const e of spec.pages[0].edges) for (const end of [e.source, e.target]) expect(end === null || ids.has(end)).toBe(true);
+    await context.close();
+  });
 });
