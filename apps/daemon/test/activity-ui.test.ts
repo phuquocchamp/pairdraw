@@ -43,38 +43,53 @@ const open = (page: Page) => page.locator(".dg-act").isVisible();
 const canvasWidth = (page: Page) => page.locator(".geDiagramContainer").evaluate((e) => e.getBoundingClientRect().width);
 
 describe("activity sidebar", () => {
-  it("toggles with the header button and Cmd/Ctrl+Shift+X, and gives the canvas back when closed", async () => {
+  it("is a tab of the format panel, toggled by the header button, Cmd/Ctrl+Shift+X and the tab itself", async () => {
     const file = join(dir, "toggle.drawio");
     writeFileSync(file, DOC);
     const { page, context } = await openTab(browser, live.daemon, file);
     const full = await canvasWidth(page);
+    const tab = page.locator(".geFormatContainer .dg-act-tab");
+    const active = () => page.locator(".geFormatContainer .geActiveFormatTitle").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText));
     expect(await open(page)).toBe(false);
+    expect(await page.locator(".geFormatContainer .geFormatTitle").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText))).toEqual(["Diagram", "Style", "Activity"]);
     const btn = page.locator(".dg-right .dg-act-btn");
     expect(await btn.innerText()).toBe("Activity");
 
     await btn.click();
     expect(await open(page)).toBe(true);
     expect(await btn.getAttribute("aria-expanded")).toBe("true");
-    const narrowed = await until(() => canvasWidth(page), (w) => w < full - 300);
-    expect(narrowed).toBeLessThan(full - 300);
-    expect(await page.locator(".dg-act").evaluate((e) => e.getBoundingClientRect().right)).toBe(1440); // docked on the right edge
+    expect(await active()).toEqual(["Activity"]);
+    expect(await page.locator(".dg-act").evaluate((e) => e.closest(".geFormatContainer") != null)).toBe(true);
+    expect(await canvasWidth(page)).toBe(full); // no extra column
 
-    await btn.click();
+    // a selection change rebuilds drawio's tabs: Activity stays open
+    await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; g.setSelectionCell(g.model.getCell("a")); });
+    await until(() => active(), (a) => a.length === 1 && a[0] === "Activity");
+    expect(await page.locator(".geFormatContainer .geFormatTitle").evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetWidth > 0).map((e) => (e as HTMLElement).innerText))).toEqual(["Style", "Text", "Arrange", "Activity"]);
+    expect(await open(page)).toBe(true);
+
+    // clicking another tab closes Activity, also the one drawio still holds as current
+    await page.locator(".geFormatContainer .geFormatTitle", { hasText: "Arrange" }).click();
     expect(await open(page)).toBe(false);
-    expect(await until(() => canvasWidth(page), (w) => w === full)).toBe(full);
+    expect(await active()).toEqual(["Arrange"]);
+    expect(await btn.getAttribute("aria-expanded")).toBe("false");
+    await tab.click();
+    expect(await open(page)).toBe(true);
+    await page.locator(".geFormatContainer .geFormatTitle", { hasText: "Arrange" }).click();
+    expect(await active()).toEqual(["Arrange"]);
+    expect(await page.locator(".geFormatContainer > .geFormatContent").evaluateAll((els) => els.filter((e) => (e as HTMLElement).style.display !== "none").length)).toBe(1);
 
     await page.keyboard.press("ControlOrMeta+Shift+X");
     expect(await open(page)).toBe(true);
     await page.keyboard.press("ControlOrMeta+Shift+X");
     expect(await open(page)).toBe(false);
-    expect(await canvasWidth(page)).toBe(full);
+    expect(await active()).toEqual(["Arrange"]);
 
-    // resizing the window with the panel open keeps the grid intact
+    // with the format panel closed, the button opens it on the Activity tab
+    await page.evaluate(() => (window as any).diagentSync.ui.toggleFormatPanel(false));
+    await until(() => page.evaluate(() => (window as any).diagentSync.ui.isFormatPanelVisible()), (v) => v === false);
     await btn.click();
-    await page.setViewportSize({ width: 1100, height: 700 });
-    const w = await until(() => canvasWidth(page), (x) => x > 200 && x < 1100 - 300);
-    expect(w).toBeGreaterThan(200);
-    expect(await page.locator(".dg-act").evaluate((e) => e.getBoundingClientRect().right)).toBe(1100);
+    expect(await until(() => open(page), (v) => v === true)).toBe(true);
     await context.close();
   });
 

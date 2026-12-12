@@ -1,7 +1,7 @@
 // Activity sidebar of the tab editor (appended to PreConfig.js after header.js; runtime only, vendor/drawio is untouched).
-// Docked as a fifth column of drawio's CSS grid (.geEditor), right of the format panel, so the canvas shrinks and
-// grows with it and closing the panel gives the full canvas back. Toggle: the "Activity" button in the header or
-// Cmd/Ctrl+Shift+X (keys.js diagentActivity).
+// A tab of drawio's format panel, after Diagram/Style (or Style/Text/Arrange). drawio rebuilds those tabs on every
+// selection change, so Format.immediateRefresh is wrapped to add the tab again and re-attach the same panel node.
+// Toggle: the "Activity" button in the header or Cmd/Ctrl+Shift+X (keys.js diagentActivity).
 // Entries come from the daemon (sync.js S.activity) and are agent supplied: everything is set with textContent.
 (function () {
   if (!window.diagentSync || !window.diagentHeader) return;
@@ -11,19 +11,17 @@
   var MUTED = 'light-dark(var(--secondary-text-color), var(--dark-secondary-text-color))';
 
   var CSS = [
-    '.geEditor.dg-act-open { grid-template-columns: min-content min-content 1fr min-content var(--dg-act-w, 340px); }',
-    '.dg-act { grid-column: 5; grid-row: 3; min-height: 0; min-width: 0; display: flex; flex-direction: column; box-sizing: border-box; border-left: 1px solid light-dark(var(--border-color), var(--dark-border-color)); background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font-size: 12px; z-index: 1; }',
-    '.dg-act[hidden] { display: none; }',
-    '.dg-act-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); flex: none; }',
+    '.dg-act { white-space: normal; color: light-dark(var(--text-color), var(--dark-text-color)); font-size: 12px; }',
+    '.dg-act-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 0 10px 8px; border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); background: inherit; }',
     '.dg-act-title { font-weight: 600; flex: 1; }',
     '.dg-act-btn { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 11px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }',
     '.dg-act-btn:hover, .dg-act-btn[aria-pressed="true"], .dg-act-btn[aria-expanded="true"] { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
     '.dg-act-btn:focus-visible, .dg-act-row:focus-visible { outline: 2px solid light-dark(var(--focus-color), var(--dark-focus-color)); outline-offset: 1px; }',
-    '.dg-act-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; }',
+    '.dg-act-list { padding: 4px; }',
     '.dg-act-row { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: default; }',
     '.dg-act-row[data-ids="true"] { cursor: pointer; }',
     '.dg-act-row:hover { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
-    '.dg-act-line { display: flex; gap: 8px; align-items: baseline; }',
+    '.dg-act-line { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; }',
     '.dg-act-line > span { white-space: nowrap; }',
     '.dg-act-time, .dg-act-ms { color: ' + MUTED + '; font-variant-numeric: tabular-nums; }',
     '.dg-act-tool { font-weight: 600; }',
@@ -56,8 +54,8 @@
     style.textContent = CSS;
     document.head.appendChild(style);
 
-    var grid = ui.menubarContainer.parentNode; // .geEditor, the CSS grid
     var hideReads = false;
+    var actOpen = false;
 
     var btn = el('button', 'dg-act-btn');
     btn.type = 'button';
@@ -68,10 +66,16 @@
     btn.appendChild(el('span', null, 'Activity'));
     window.diagentHeader.right.appendChild(btn);
 
-    var panel = el('aside', 'dg-act');
+    var panel = el('div', 'geFormatContent dg-act');
     panel.id = 'dg-act';
-    panel.hidden = true;
+    panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-label', 'Activity');
+    var tab = el('div', 'geFormatTitle dg-act-tab');
+    tab.appendChild(el('div', null, 'Activity'));
+    tab.setAttribute('title', 'Activity');
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'dg-act');
+    ui.initKeyboardButton(tab);
     var head = el('div', 'dg-act-head');
     var liveDot = el('i', 'dg-act-live');
     liveDot.setAttribute('role', 'status');
@@ -84,7 +88,60 @@
     var list = el('div', 'dg-act-list');
     panel.appendChild(head);
     panel.appendChild(list);
-    grid.appendChild(panel);
+
+    // drawio's tab that was active when Activity opened: drawio still holds it as current, so a click on it is a
+    // no-op there and is handled here.
+    var prevLabel = null, prevPanel = null;
+    var format = ui.format;
+    var refresh0 = format.immediateRefresh;
+    format.immediateRefresh = function () {
+      var top = format.container.scrollTop;
+      refresh0.apply(this, arguments);
+      var titles = format.container.querySelector('.geFormatTitleContainer');
+      if (!titles) return; // skipped: the panel is hidden
+      titles.appendChild(tab);
+      format.container.insertBefore(panel, titles.nextSibling);
+      show();
+      if (actOpen) format.container.scrollTop = top;
+    };
+    function show() {
+      var titles = tab.parentNode;
+      if (!titles) return;
+      tab.classList.toggle('geActiveFormatTitle', actOpen);
+      tab.setAttribute('aria-selected', actOpen ? 'true' : 'false');
+      panel.style.display = actOpen ? '' : 'none';
+      if (!actOpen) return;
+      prevLabel = titles.querySelector('.geActiveFormatTitle:not(.dg-act-tab)');
+      prevPanel = null;
+      Array.prototype.forEach.call(format.container.children, function (c) {
+        if (c !== panel && c.classList.contains('geFormatContent') && c.style.display !== 'none') {
+          prevPanel = c;
+          c.style.display = 'none';
+        }
+      });
+      if (prevLabel) {
+        prevLabel.classList.remove('geActiveFormatTitle');
+        prevLabel.setAttribute('aria-selected', 'false');
+      }
+    }
+    tab.addEventListener('click', function () { if (!actOpen) toggle(true); });
+    // capture: runs before drawio's own handler on its tabs
+    format.container.addEventListener('click', function (evt) {
+      var t = evt.target.closest && evt.target.closest('.geFormatTitle');
+      if (!actOpen || !t || t === tab) return;
+      actOpen = false;
+      show();
+      sync();
+      if (t === prevLabel) {
+        t.classList.add('geActiveFormatTitle');
+        t.setAttribute('aria-selected', 'true');
+        if (prevPanel) prevPanel.style.display = '';
+      }
+    }, true);
+    ui.addListener('formatWidthChanged', function () {
+      if (!ui.isFormatPanelVisible()) { actOpen = false; sync(); } // closing the format panel closes the tab
+      else if (actOpen) format.refresh();
+    });
 
     function select(entry) {
       var g = ui.editor.graph, m = g.model;
@@ -99,7 +156,7 @@
       btn.setAttribute('data-live', live ? 'true' : 'false');
       liveDot.setAttribute('data-live', live ? 'true' : 'false');
       liveDot.setAttribute('aria-label', live ? 'A call is running' : 'Idle');
-      if (panel.hidden) return;
+      if (!actOpen) return;
       list.textContent = '';
       var shown = 0;
       items.forEach(function (e) {
@@ -126,20 +183,21 @@
       if (!shown) list.appendChild(el('div', 'dg-act-empty', 'No activity yet'));
     }
 
+    function sync() { btn.setAttribute('aria-expanded', actOpen ? 'true' : 'false'); }
     function toggle(open) {
-      panel.hidden = !open;
-      grid.classList.toggle('dg-act-open', open);
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      actOpen = open;
+      sync();
       render();
-      ui.refresh(true); // the canvas has a new size
+      if (open && !ui.isFormatPanelVisible()) ui.toggleFormatPanel(true); // refreshes on formatWidthChanged
+      else format.immediateRefresh();
     }
-    btn.addEventListener('click', function () { toggle(panel.hidden); });
+    btn.addEventListener('click', function () { toggle(!actOpen); });
     reads.addEventListener('click', function () {
       hideReads = !hideReads;
       reads.setAttribute('aria-pressed', hideReads ? 'true' : 'false');
       render();
     });
-    window.addEventListener('diagent:activity', function () { toggle(panel.hidden); });
+    window.addEventListener('diagent:activity', function () { toggle(!actOpen); });
     S.on('activity', render);
     render();
   });
