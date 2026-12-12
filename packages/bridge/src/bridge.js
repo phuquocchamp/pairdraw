@@ -501,11 +501,14 @@
     return graph().getSelectionCells().map(function (c) { return c.id; });
   }
 
-  // SVG markup of the current page; engine rasterises it with the browser.
-  function snapshot() {
-    var g = graph();
-    var svg = g.getSvg('#ffffff', 1, 20, true, false, true, true);
-    return mxUtils.getXml(svg);
+  // SVG markup of a page (default: the first, as in the spec); engine rasterises it with the browser.
+  // embed puts the whole file in the svg's content attribute, like drawio's editable SVG export.
+  function snapshot(pageId, embed) {
+    return withPage(pageId == null ? null : pageId, function () {
+      var svg = graph().getSvg('#ffffff', 1, 20, true, false, true, true);
+      if (embed) svg.setAttribute('content', exportXml());
+      return mxUtils.getXml(svg);
+    });
   }
 
   function exportXml() {

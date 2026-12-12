@@ -24,7 +24,8 @@ export interface EngineSync {
 export interface EngineApi {
   applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
   getSpec(file: string): Promise<DiagramSpec>;
-  screenshot(file: string): Promise<Buffer>;
+  screenshot(file: string, opts?: { page?: string }): Promise<Buffer>;
+  export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer>;
   sync?: EngineSync;
   close?(): Promise<void>; // releases the browser; the daemon calls it on shutdown
 }
@@ -81,5 +82,10 @@ export class FakeEngine implements EngineApi {
 
   async screenshot(_file: string): Promise<Buffer> {
     return PNG_1X1;
+  }
+
+  async export(_file: string, opts: { format: "svg" | "png" | "pdf" }): Promise<Buffer> {
+    if (opts.format === "png") return PNG_1X1;
+    return Buffer.from(opts.format === "svg" ? '<svg xmlns="http://www.w3.org/2000/svg"/>' : "%PDF-1.4\n%%EOF\n");
   }
 }

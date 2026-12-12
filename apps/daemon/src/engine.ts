@@ -201,17 +201,29 @@ export class Engine {
     return { ...spec, file };
   }
 
-  /** PNG of the current page, rendered by the browser from the engine's SVG export. */
-  async screenshot(file: string): Promise<Buffer> {
+  /** PNG of a page (default: the first), rendered by the browser from the engine's SVG export. */
+  async screenshot(file: string, opts: { page?: string } = {}): Promise<Buffer> {
+    return (await this.export(file, { format: "png", page: opts.page })) as Buffer;
+  }
+
+  /** SVG (with the file embedded, editable in drawio), PNG or PDF of one page. */
+  async export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer> {
     const p = await this.pageFor(file);
-    const svg: string = await p.evaluate(() => (window as any).diagent.snapshot());
+    const svg: string = await p.evaluate(([page, embed]) => (window as any).diagent.snapshot(page, embed), [opts.page ?? null, opts.format === "svg"] as const);
+    if (opts.format === "svg") return Buffer.from(svg, "utf8");
     // One render page per call: a shared page would let concurrent screenshots overwrite each other.
-    const page = await this.context!.newPage();
+    const scale = opts.scale ?? 1;
+    const ctx = scale === 1 ? this.context! : await this.browser!.newContext({ deviceScaleFactor: scale });
+    const page = await ctx.newPage();
     try {
-      await page.setContent(`<!doctype html><body style="margin:0;background:#fff">${svg}</body>`);
-      return await page.locator("svg").first().screenshot();
+      await page.setContent(`<!doctype html><html><head><style>@page{margin:0}html,body{margin:0;background:#fff}svg{display:block}</style></head><body>${svg}</body></html>`);
+      const el = page.locator("svg").first();
+      if (opts.format === "png") return await el.screenshot();
+      const box = (await el.boundingBox())!;
+      return await page.pdf({ width: `${Math.ceil(box.width)}px`, height: `${Math.ceil(box.height)}px`, printBackground: true, pageRanges: "1" });
     } finally {
       await page.close().catch(() => {});
+      if (ctx !== this.context) await ctx.close().catch(() => {});
     }
   }
 
@@ -291,7 +303,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
       return r;
     },
     getSpec: (file) => engine.getSpec(file),
-    screenshot: (file) => engine.screenshot(file),
+    screenshot: (file, opts) => engine.screenshot(file, opts),
+    export: (file, opts) => engine.export(file, opts),
     sync,
     close: () => engine.close(),
   };

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createServer as createNet, type Server as NetServer, type Socket } from "node:net";
@@ -50,6 +51,26 @@ export function canonFile(file: unknown): string {
   }
 }
 type Session = { files: Set<string>; lastSeen: number };
+
+// Where export writes: out (absolute, extension matching the format), or the diagram path with the format's extension.
+export function exportPath(file: string, format: string, out: unknown): string {
+  if (out === undefined || out === null || out === "") return file.replace(/\.(drawio|dio)$/i, `.${format}`);
+  if (typeof out !== "string" || !isAbsolute(out)) throw new Error("out must be an absolute path");
+  if (!out.toLowerCase().endsWith(`.${format}`)) throw new Error(`out must end in .${format}`);
+  return resolve(out);
+}
+
+async function writeAtomic(path: string, data: Buffer): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, data);
+  try {
+    await rename(tmp, path);
+  } catch (e) {
+    await unlink(tmp).catch(() => {});
+    throw e;
+  }
+}
 
 function pidAlive(pid: number): boolean {
   try {
@@ -223,6 +244,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         touch(params.session, file);
         return serial(file, () => engine.getSpec(file));
       }
+      case "getSelection": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        const sel = hub.selection(file);
+        if (sel.ids.length === 0) return { file, ...sel, cells: [] };
+        // Cell details from the engine, so the agent needs no extra get_diagram call.
+        const spec = await serial(file, () => engine.getSpec(file));
+        const page = spec.pages.find((p) => p.id === sel.page) ?? spec.pages[0];
+        const want = new Set(sel.ids);
+        const cells = [...(page?.nodes ?? []).map((n) => ({ kind: "node", ...n })), ...(page?.edges ?? []).map((e) => ({ kind: "edge", ...e }))].filter((c) => want.has(c.id));
+        return { file, ...sel, cells };
+      }
       case "addNote": {
         const file = fileOf(params);
         touch(params.session, file);
@@ -236,8 +269,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       case "screenshot": {
         const file = fileOf(params);
         touch(params.session, file);
-        const png = await serial(file, () => engine.screenshot(file));
+        const page = typeof params.page === "string" ? params.page : undefined;
+        const png = await serial(file, () => engine.screenshot(file, { page }));
         return { png: png.toString("base64") };
+      }
+      case "export": {
+        const file = fileOf(params);
+        touch(params.session, file);
+        const format = params.format;
+        if (format !== "svg" && format !== "png" && format !== "pdf") throw new Error('format must be "svg", "png" or "pdf"');
+        const out = exportPath(file, format, params.out);
+        const scale = params.scale === undefined ? 1 : Number(params.scale);
+        if (!(scale >= 1 && scale <= 4)) throw new Error("scale must be between 1 and 4");
+        const page = typeof params.page === "string" ? params.page : undefined;
+        const data = await serial(file, () => engine.export(file, { format, page, scale }));
+        await writeAtomic(out, data);
+        return { out, format, bytes: data.length };
       }
       case "session.status": {
         const key = typeof params?.session === "string" && params.session ? params.session : "default";
@@ -250,7 +297,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   }
 
   const TOOLS: Record<string, string> = {
-    getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot",
+    getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot", getSelection: "get_selection", export: "export_diagram",
     addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor",
   };
 
@@ -260,12 +307,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
     if (method === "clearNotes") return { summary: "clear all notes" };
     if (method === "openUrl") return { summary: "one-time link" };
+    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
     return { summary: "" };
   }
 
   async function handle(msg: Rpc): Promise<string> {
     bump();
-    let finish: ((r: { ok: boolean; error?: unknown; summary?: string }) => void) | undefined;
+    let finish: ((r: { ok: boolean; error?: unknown; summary?: string; ids?: unknown }) => void) | undefined;
     try {
       if (!msg || typeof msg !== "object") throw new Error("request must be a JSON object");
       if (typeof msg.method !== "string") throw new Error("method is required");
@@ -283,6 +331,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         const pages: any[] = result?.pages ?? [];
         const n = (k: string) => pages.reduce((t, p) => t + (p?.[k]?.length ?? 0), 0);
         finish?.({ ok: true, summary: `${n("nodes")} nodes, ${n("edges")} edges` });
+      } else if (msg.method === "getSelection") {
+        finish?.({ ok: true, summary: result.tabs === 0 ? "no tab open" : `${result.ids.length} selected`, ids: result.ids });
       } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
       else finish?.({ ok: true });
       return JSON.stringify({ id: msg.id, result });

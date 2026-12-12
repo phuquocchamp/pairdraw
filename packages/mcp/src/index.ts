@@ -36,12 +36,39 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     },
   );
   server.registerTool(
+    "get_selection",
+    {
+      description:
+        "Return what the user has selected in the open Diagent tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
+      inputSchema: { file: File },
+    },
+    async ({ file }) => text(await call("getSelection", { file })),
+  );
+  server.registerTool(
     "screenshot",
-    { description: "Render a diagram as a PNG image.", inputSchema: { file: File } },
-    async ({ file }) => {
-      const { png } = await call("screenshot", { file });
+    {
+      description: "Render one page of a diagram as a PNG image (default: the first page).",
+      inputSchema: { file: File, page: z.string().optional().describe("page id from get_diagram") },
+    },
+    async ({ file, page }) => {
+      const { png } = await call("screenshot", { file, page });
       return { content: [{ type: "image" as const, data: png, mimeType: "image/png" }] };
     },
+  );
+  server.registerTool(
+    "export_diagram",
+    {
+      description:
+        "Export one page of a diagram to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
+      inputSchema: {
+        file: File,
+        format: z.enum(["svg", "png", "pdf"]),
+        out: z.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
+        page: z.string().optional().describe("page id from get_diagram; default: the first page"),
+        scale: z.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1"),
+      },
+    },
+    async (args) => text(await call("export", args)),
   );
   server.registerTool(
     "add_note",
