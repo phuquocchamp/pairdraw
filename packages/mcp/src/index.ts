@@ -12,8 +12,9 @@ const EditorFile = z
   .refine((f) => isAbsolute(f) && /\.(drawio|dio)$/i.test(f), "must be an absolute path ending in .drawio or .dio")
   .describe("absolute path of the .drawio file");
 
+// Compact JSON: indentation costs about a third more tokens for the same spec (evidence/I4-token-benchmark).
 const text = (v: unknown, isError = false) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }],
+  content: [{ type: "text" as const, text: JSON.stringify(v) }],
   ...(isError ? { isError: true } : {}),
 });
 
