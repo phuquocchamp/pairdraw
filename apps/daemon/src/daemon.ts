@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
@@ -200,7 +200,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
 
   const hub = createHub({ engine, serial, agentTtlMs: opts.agentTtlMs ?? 600_000, onActivity: () => bump(), store: createStateStore(stateDir(opts.home)) });
   const codes = new Map<string, { file: string; exp: number }>();
-  const cookies = new Set<string>(); // valid session cookie values
+  // Valid session cookies, kept as sha256 hashes in run/sessions.json (owner-only), so an open tab reconnects after a
+  // daemon restart (plugin update, idle exit, crash) and can send the edits it made while offline.
+  const sessionsFile = join(dir, "sessions.json");
+  const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+  const cookies = new Set<string>();
+  try {
+    for (const h of JSON.parse(readFileSync(sessionsFile, "utf8"))) if (typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) cookies.add(h);
+  } catch {}
+  const addCookie = (sid: string) => {
+    cookies.add(sha(sid));
+    while (cookies.size > 200) cookies.delete(cookies.values().next().value!);
+    try {
+      writeFileSync(`${sessionsFile}.tmp`, JSON.stringify([...cookies]), { mode: 0o600 });
+      renameSync(`${sessionsFile}.tmp`, sessionsFile);
+    } catch {}
+  };
 
   let idleTimer: NodeJS.Timeout | undefined;
   let closing = false;
@@ -405,7 +420,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     const given = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
     const g = Buffer.from(given);
     if (g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf)) return 200;
-    return origin !== undefined && cookies.has(cookieValue(req)) ? 200 : 401;
+    const cv = cookieValue(req);
+    return origin !== undefined && cv !== "" && cookies.has(sha(cv)) ? 200 : 401;
   };
   const isApi = (path: string) => path === "/health" || path === "/rpc" || path === "/sync";
 
@@ -418,7 +434,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       return;
     }
     const sid = randomBytes(24).toString("hex");
-    cookies.add(sid);
+    addCookie(sid);
     res.writeHead(302, {
       "set-cookie": `${cookieName()}=${sid}; HttpOnly; SameSite=Strict; Path=/`,
       location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}`,
