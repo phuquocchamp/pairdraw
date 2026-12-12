@@ -7,14 +7,14 @@ Agent-first draw.io diagramming for Claude Code. The agent edits diagrams with s
 Requirements: Node 22 or newer, Google Chrome, `npm` on PATH (Claude Code uses it to install the plugin's one dependency), macOS or Linux.
 
 ```
-claude plugin marketplace add <owner>/diagent
+claude plugin marketplace add phuquocchamp/diagent
 claude plugin install diagent@diagent
 ```
 
 Inside a Claude Code session the same two steps are:
 
 ```
-/plugin marketplace add <owner>/diagent
+/plugin marketplace add phuquocchamp/diagent
 /plugin install diagent@diagent
 ```
 

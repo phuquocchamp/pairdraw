@@ -11,7 +11,7 @@ Agent-first draw.io diagramming for Claude Code: MCP tools, a raw-edit guard, sk
 ## Install and layout
 
 ```
-claude plugin marketplace add <owner>/diagent
+claude plugin marketplace add phuquocchamp/diagent
 claude plugin install diagent@diagent
 ```
 

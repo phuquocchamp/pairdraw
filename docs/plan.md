@@ -297,11 +297,11 @@ Plugin cài từ marketplace được copy vào `~/.claude/plugins/cache/<market
 **Cài đặt (người dùng):**
 
 ```
-claude plugin marketplace add <owner>/diagent
+claude plugin marketplace add phuquocchamp/diagent
 claude plugin install diagent@diagent
 ```
 
-Trong session: `/plugin marketplace add <owner>/diagent` rồi `/plugin install diagent@diagent`. Cập nhật: `claude plugin update diagent@diagent`. Gỡ: `claude plugin uninstall diagent@diagent`.
+Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin install diagent@diagent`. Cập nhật: `claude plugin update diagent@diagent`. Gỡ: `claude plugin uninstall diagent@diagent`.
 
 **Kiểm thử bản đóng gói (dev):**
 
@@ -335,7 +335,7 @@ Trong session: `/plugin marketplace add <owner>/diagent` rồi `/plugin install 
 
 ## 12. Câu hỏi còn mở
 
-- License của chính Diagent (đề xuất Apache-2.0 cho đồng bộ với drawio) và mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí).
+- Mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí). License đã chốt: Apache-2.0 (file `LICENSE` ở gốc repo), marketplace ở `phuquocchamp/diagent` (2026-12-12).
 - Người dùng mục tiêu đầu tiên: dev dùng Claude Code viết tài liệu kiến trúc, hay rộng hơn.
 - Chromium: chỉ dùng Chrome đã cài, hay luôn tải bản riêng (khoảng 150 MB) để ổn định.
 - Lịch sử trong `.diagent/history/` có commit vào git không, hay để trong `.gitignore`.
