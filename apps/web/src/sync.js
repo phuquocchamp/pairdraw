@@ -264,6 +264,10 @@
       if (!ui.getCurrentFile()) return;
       clearInterval(wait);
       quiet();
+      // The daemon saves every edit: warn on leaving only while one is unconfirmed (drawio warns for any unsaved local file).
+      ui.onBeforeUnload = function () {
+        if (!S.leaving && S.busy()) return mxResources.get('allChangesLost');
+      };
       var save = ui.actions.get('save');
       if (save) save.funct = function () {};
       model.addListener(mxEvent.CHANGE, onLocalChange);

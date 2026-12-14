@@ -212,6 +212,7 @@
         // an edit not yet confirmed by the daemon would be lost on leaving: wait for it, then ask
         if (S.busy() && tries++ < 30) return setTimeout(wait, 100);
         if (S.busy() && !confirm('Edits in this tab are not saved yet and may be lost. Open ' + base(file) + ' anyway?')) return;
+        S.leaving = true; // already confirmed above: no second prompt from onbeforeunload
         location.assign(urlFor(file));
       })();
     }
