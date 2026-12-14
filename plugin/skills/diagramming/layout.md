@@ -36,4 +36,5 @@ Sequence diagrams are not auto-laid out well by flow algorithms: place lifelines
   1. Pick the ports: style `exitX`/`exitY` on the source and `entryX`/`entryY` on the target (0 to 1 across the shape), so the line leaves and enters on a clear side.
   2. Add waypoints: `points` on `addEdge` or `update`, in page coordinates, for example `[{ "x": 826, "y": 278 }, { "x": 826, "y": 384 }]`. Turn inside a column, at least 15 px away from any border. `points: null` clears them.
 - Never let a vertical or horizontal segment lie on a boundary border or in the gap between two boundaries: it disappears into the border.
-- For readability use `strokeWidth` 1.5 to 2, a darker stroke than the boundaries, and `endSize` 6.
+- For readability use `strokeWidth` 1.5, `rounded=1` for rounded corners, a darker stroke than the boundaries, and `endSize` 6. Add `flowAnimation=1` to flow edges (requests, data, events) so the editor animates their direction.
+- Icon labels wrap to the icon width by default. For a label longer than the icon, clear `whiteSpace` (set it to null) so it stays on one line, or put it beside the icon with `labelPosition=right`.
