@@ -12,10 +12,15 @@ import type { StateStore } from "./state.ts";
 //                  {t:"change", id, diff}           local edit as a drawio pages diff
 //                  {t:"selection", page, ids}       the user's current selection (get_selection)
 //                  {t:"request", text, ids, page}   a request for the agent, typed on the canvas (get_requests)
+//                  {t:"create", id, template, folder, name}   a new diagram from a template (the sidebar's New dialog)
 //   daemon -> tab  {t:"full", xml, hash, rev, client, reason, notes, agent, status}
 //                  {t:"diff", diff|null, hash, rev, from, id, source}   engine's resulting diff, "from" = client id
 //                  {t:"notes", notes} {t:"requests", requests} {t:"agent", online, applying} {t:"status", state}
 //                  {t:"activity", entry}   an activity entry started or finished (same id: replace); "full" carries the backlog
+//                  {t:"created", id, file|error}     answer to "create"
+//                  {t:"diagrams", open, recent, templates}   every file open in a tab, the files with a history, and the
+//                                 templates of the New dialog (left sidebar);
+//                                 sent after "full" and to every tab when a tab comes or goes, notes, requests or a version change
 // Every change of a file runs in the daemon's per-file queue, so the order is total. A tab diff is applied to the engine
 // page; the diff the engine page then reports (which includes its own winning values on a same-property conflict)
 // goes to every tab, the sender included (it carries id, so the sender treats it as the ack).
@@ -39,7 +44,12 @@ export interface HubOptions {
   store?: StateStore; // keeps notes and the activity log across daemon restarts
   onWatch?: (file: string) => void; // first time the daemon looks at a file
   onSaved?: (file: string, author: "tab" | "external") => void; // the file on disk changed: tab edits saved, or an outside write loaded
+  known?: () => KnownFile[]; // files with a version history, for the "diagrams" message
+  templates?: () => { id: string; name: string; thumb: string | null }[];
+  create?: (template: unknown, folder: unknown, name: unknown) => string; // writes a new diagram, returns its path or throws
 }
+export type KnownFile = { file: string; created: number; by: string; changed: number };
+const MAX_RECENT = 50;
 
 export function createHub(opts: HubOptions) {
   const { engine, serial } = opts;
@@ -105,6 +115,28 @@ export function createHub(opts: HubOptions) {
     for (const file of rooms.keys()) broadcast(file, agentMsg(file));
   }, Math.max(50, Math.min(1000, opts.agentTtlMs / 4)));
   timer.unref();
+
+  // The left sidebar's list, to every tab. Coalesced: a burst of changes sends one message.
+  function diagramsMsg() {
+    const open = [...rooms.keys()].filter((f) => room(f).length > 0).sort().map((f) => ({
+      file: f,
+      notes: (notes.get(f) ?? []).length,
+      requests: (requests.get(f) ?? []).filter((r) => r.status === "open").length,
+      applying: applying.has(f),
+    }));
+    const recent = (opts.known?.() ?? []).sort((a, b) => b.changed - a.changed).slice(0, MAX_RECENT);
+    return { t: "diagrams", open, recent, templates: opts.templates?.() ?? [] };
+  }
+  let diagramsTimer: NodeJS.Timeout | null = null;
+  function diagramsChanged() {
+    if (diagramsTimer) return;
+    diagramsTimer = setTimeout(() => {
+      diagramsTimer = null;
+      const msg = diagramsMsg();
+      for (const f of rooms.keys()) broadcast(f, msg);
+    }, 100);
+    diagramsTimer.unref?.();
+  }
 
   function setStatus(file: string, state: string) {
     status.set(file, state);
@@ -186,6 +218,7 @@ export function createHub(opts: HubOptions) {
         const msg = await fullMsg(file, c, reason);
         c.ready = true;
         send(c, msg);
+        diagramsChanged();
       }).catch(() => ws.close());
     ws.on("message", (data) => {
       opts.onActivity();
@@ -200,6 +233,15 @@ export function createHub(opts: HubOptions) {
       else if (m.t === "request" && c.ready && typeof m.text === "string" && m.text.trim() && m.text.length <= MAX_REQUEST_TEXT) {
         const ids = Array.isArray(m.ids) ? [...new Set<string>(m.ids.filter((i: unknown): i is string => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500) : [];
         addRequest(file, { id: randomBytes(6).toString("hex"), text: m.text.trim(), ids, page: typeof m.page === "string" ? m.page : null, at: Date.now(), status: "open" });
+      } else if (m.t === "create" && c.ready) {
+        let out: { file?: string; error?: string };
+        try {
+          if (!opts.create) throw new Error("creating diagrams is not available");
+          out = { file: opts.create(m.template, m.folder, m.name) };
+        } catch (e: any) {
+          out = { error: String(e?.message ?? e) };
+        }
+        send(c, { t: "created", id: typeof m.id === "string" ? m.id.slice(0, 64) : null, ...out });
       } else if (m.t === "selection" && Array.isArray(m.ids)) {
         const ids = [...new Set<string>(m.ids.filter((i: unknown): i is string => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500);
         selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
@@ -224,6 +266,7 @@ export function createHub(opts: HubOptions) {
       rooms.get(file)?.delete(c);
       selections.delete(c);
       if (rooms.get(file)?.size === 0) rooms.delete(file);
+      diagramsChanged();
     });
   }
 
@@ -231,6 +274,7 @@ export function createHub(opts: HubOptions) {
     requests.set(file, list.slice(-MAX_REQUESTS));
     persist(file);
     broadcast(file, { t: "requests", requests: requests.get(file) });
+    diagramsChanged();
   }
   function addRequest(file: string, r: Request) {
     load(file);
@@ -267,6 +311,7 @@ export function createHub(opts: HubOptions) {
     notes.set(file, list);
     persist(file);
     broadcast(file, { t: "notes", notes: list });
+    diagramsChanged();
     return { ok: true, id: note.id, count: list.length };
   }
 
@@ -286,6 +331,7 @@ export function createHub(opts: HubOptions) {
     notes.delete(file);
     persist(file);
     broadcast(file, { t: "notes", notes: [] });
+    diagramsChanged();
     return { ok: true, count: 0 };
   }
 
@@ -312,16 +358,20 @@ export function createHub(opts: HubOptions) {
     async applyingPatch<T>(file: string, fn: () => Promise<T>): Promise<T> {
       applying.add(file);
       broadcast(file, agentMsg(file));
+      diagramsChanged();
       try {
         return await fn();
       } finally {
         applying.delete(file);
         broadcast(file, agentMsg(file));
+        diagramsChanged();
       }
     },
+    diagramsChanged,
     clients: () => [...rooms.values()].reduce((n, s) => n + s.size, 0),
     close() {
       clearInterval(timer);
+      if (diagramsTimer) clearTimeout(diagramsTimer);
       store?.flush();
       for (const f of watched) unwatchFile(f);
       for (const s of rooms.values()) for (const c of s) c.ws.terminate();

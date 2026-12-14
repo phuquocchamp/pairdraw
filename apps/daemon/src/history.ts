@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Version history of each diagram: a full copy of the file after every save, who saved it and why.
@@ -55,6 +55,34 @@ export function createHistory(dir: string, max = 200) {
     return readFileSync(join(folder(file), `${v}.xml`), "utf8");
   }
 
-  return { list, record, text, latest: (file: string) => list(file).at(-1) ?? null };
+  // Every file with a history: its first version (when and by whom it appeared) and its last one (when it last changed).
+  const known = new Map<string, string>(); // folder name -> file, filled lazily from each index.json
+  function files(): { file: string; first: Version; last: Version }[] {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return [];
+    }
+    const out: { file: string; first: Version; last: Version }[] = [];
+    for (const name of names) {
+      let file = known.get(name);
+      if (file === undefined) {
+        try {
+          const f = JSON.parse(readFileSync(join(dir, name, "index.json"), "utf8"))?.file;
+          if (typeof f !== "string") continue;
+          file = f;
+          known.set(name, f);
+        } catch {
+          continue;
+        }
+      }
+      const vs = list(file);
+      if (vs.length) out.push({ file, first: vs[0], last: vs[vs.length - 1] });
+    }
+    return out;
+  }
+
+  return { list, record, text, files, latest: (file: string) => list(file).at(-1) ?? null };
 }
 export type History = ReturnType<typeof createHistory>;

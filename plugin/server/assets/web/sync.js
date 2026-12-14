@@ -17,6 +17,7 @@
     requests: [], // canvas requests for the agent, oldest first
     reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, at}, oldest first (agent.js)
     activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
+    diagrams: { open: [], recent: [], templates: [] }, // files open in any tab, files with a history, New templates (sidebar.js)
     agent: { online: false, applying: false },
     stats: { sent: 0, applied: 0, skipped: 0, resyncs: 0, fulls: 0, queued: 0, rebased: 0, errors: [] },
     on: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
@@ -59,6 +60,8 @@
         post({ t: 'selection', page: ui.currentPage ? ui.currentPage.getId() : null, ids: ids });
       }, 100);
     }
+    // True while an edit of this tab is not yet confirmed by the daemon: leaving now could lose it.
+    S.busy = function () { return pending > 0 || ws == null || ws.readyState !== 1; };
     function post(msg) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg)); return true; } return false; }
     S.post = post;
 
@@ -233,6 +236,8 @@
       else if (msg.t === 'notes') { S.notes = msg.notes; S.emit('notes', S.notes); }
       else if (msg.t === 'requests') { S.requests = msg.requests || []; S.emit('requests', S.requests); }
       else if (msg.t === 'activity') onActivity(msg.entry);
+      else if (msg.t === 'diagrams') { S.diagrams = { open: msg.open || [], recent: msg.recent || [], templates: msg.templates || [] }; S.emit('diagrams', S.diagrams); }
+      else if (msg.t === 'created') S.emit('created', msg);
       else if (msg.t === 'agent') { S.agent = { online: msg.online, applying: msg.applying }; S.emit('agent', S.agent); }
       else if (msg.t === 'status') {
         if (msg.state === 'saved' && (pending > 0 || diskHold)) return; // waiting for the engine's answer, or showing a reload

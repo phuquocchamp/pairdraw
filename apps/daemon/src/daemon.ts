@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
@@ -13,6 +13,7 @@ import { createHistory, type Author } from "./history.ts";
 import { createStateStore } from "./state.ts";
 import { patchSummary } from "./activity.ts";
 import { createHub } from "./sync-hub.ts";
+import { templateList, templateXml } from "./templates.ts";
 import { EDITOR_QUERY, handleRequest } from "../../web/src/server.ts";
 
 export interface DaemonOptions {
@@ -203,7 +204,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   const history = createHistory(historyDir(opts.home));
   const recordVersion = (file: string, meta: { author: Author; client?: string; summary: string }) => {
     try {
-      return history.record(file, readFileSync(file, "utf8"), meta);
+      const v = history.record(file, readFileSync(file, "utf8"), meta);
+      if (v) hub.diagramsChanged();
+      return v;
     } catch {
       return null; // no file on disk (fake engine, not created yet)
     }
@@ -213,6 +216,30 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     // The content as first seen is version 1, so whatever the agent does can be undone back to it.
     onWatch: (file) => { if (history.list(file).length === 0) recordVersion(file, { author: "disk", summary: "as found on disk" }); },
     onSaved: (file, author) => { recordVersion(file, { author, summary: author === "tab" ? "edited in the editor" : "changed on disk" }); },
+    // Left sidebar: files with a history that are still on disk. The first version says who made the file.
+    known: () => history.files().filter((h) => existsSync(h.file)).map((h) => ({ file: h.file, created: h.first.at, by: h.first.author, changed: h.last.at })),
+    templates: templateList,
+    // New dialog: a bare .drawio name in an existing folder, never over an existing file.
+    create: (template, folder, name) => {
+      if (typeof name !== "string" || !/^[^/\\\0]{1,200}\.drawio$/.test(name) || name.startsWith(".")) throw new Error("the name must be a file name ending in .drawio");
+      if (typeof folder !== "string" || !isAbsolute(folder)) throw new Error("the folder must be an absolute path");
+      let dir: string;
+      try {
+        dir = realpathSync(folder);
+        if (!statSync(dir).isDirectory()) throw new Error();
+      } catch {
+        throw new Error(`no such folder: ${folder}`);
+      }
+      const xml = templateXml(template);
+      const file = join(dir, name);
+      try {
+        writeFileSync(file, xml, { flag: "wx" });
+      } catch (e: any) {
+        throw new Error(e?.code === "EEXIST" ? `${name} already exists in ${dir}` : `cannot write ${file}`);
+      }
+      recordVersion(file, { author: "tab", summary: "created from a template" });
+      return file;
+    },
   });
   const codes = new Map<string, { file: string; exp: number }>();
   // Valid session cookies, kept as sha256 hashes in run/sessions.json (owner-only), so an open tab reconnects after a

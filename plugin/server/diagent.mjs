@@ -42200,7 +42200,7 @@ var init_paths = __esm({
 
 // apps/daemon/src/history.ts
 import { createHash } from "node:crypto";
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join as join3 } from "node:path";
 function createHistory(dir, max = 200) {
   const folder = (file2) => join3(dir, createHash("sha256").update(file2).digest("hex").slice(0, 32));
@@ -42246,7 +42246,33 @@ function createHistory(dir, max = 200) {
     if (!list(file2).some((x) => x.v === v)) throw new Error(`no version ${v} of ${file2}`);
     return readFileSync2(join3(folder(file2), `${v}.xml`), "utf8");
   }
-  return { list, record: record2, text: text2, latest: (file2) => list(file2).at(-1) ?? null };
+  const known = /* @__PURE__ */ new Map();
+  function files() {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const name of names) {
+      let file2 = known.get(name);
+      if (file2 === void 0) {
+        try {
+          const f = JSON.parse(readFileSync2(join3(dir, name, "index.json"), "utf8"))?.file;
+          if (typeof f !== "string") continue;
+          file2 = f;
+          known.set(name, f);
+        } catch {
+          continue;
+        }
+      }
+      const vs = list(file2);
+      if (vs.length) out.push({ file: file2, first: vs[0], last: vs[vs.length - 1] });
+    }
+    return out;
+  }
+  return { list, record: record2, text: text2, files, latest: (file2) => list(file2).at(-1) ?? null };
 }
 var init_history = __esm({
   "apps/daemon/src/history.ts"() {
@@ -42493,6 +42519,26 @@ function createHub(opts) {
     for (const file2 of rooms.keys()) broadcast(file2, agentMsg(file2));
   }, Math.max(50, Math.min(1e3, opts.agentTtlMs / 4)));
   timer.unref();
+  function diagramsMsg() {
+    const open2 = [...rooms.keys()].filter((f) => room(f).length > 0).sort().map((f) => ({
+      file: f,
+      notes: (notes.get(f) ?? []).length,
+      requests: (requests.get(f) ?? []).filter((r) => r.status === "open").length,
+      applying: applying.has(f)
+    }));
+    const recent = (opts.known?.() ?? []).sort((a, b) => b.changed - a.changed).slice(0, MAX_RECENT);
+    return { t: "diagrams", open: open2, recent, templates: opts.templates?.() ?? [] };
+  }
+  let diagramsTimer = null;
+  function diagramsChanged() {
+    if (diagramsTimer) return;
+    diagramsTimer = setTimeout(() => {
+      diagramsTimer = null;
+      const msg = diagramsMsg();
+      for (const f of rooms.keys()) broadcast(f, msg);
+    }, 100);
+    diagramsTimer.unref?.();
+  }
   function setStatus(file2, state) {
     status.set(file2, state);
     broadcast(file2, { t: "status", state });
@@ -42564,6 +42610,7 @@ function createHub(opts) {
       const msg = await fullMsg(file2, c, reason);
       c.ready = true;
       send(c, msg);
+      diagramsChanged();
     }).catch(() => ws.close());
     ws.on("message", (data) => {
       opts.onActivity();
@@ -42578,6 +42625,15 @@ function createHub(opts) {
       else if (m.t === "request" && c.ready && typeof m.text === "string" && m.text.trim() && m.text.length <= MAX_REQUEST_TEXT) {
         const ids = Array.isArray(m.ids) ? [...new Set(m.ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500) : [];
         addRequest(file2, { id: randomBytes2(6).toString("hex"), text: m.text.trim(), ids, page: typeof m.page === "string" ? m.page : null, at: Date.now(), status: "open" });
+      } else if (m.t === "create" && c.ready) {
+        let out;
+        try {
+          if (!opts.create) throw new Error("creating diagrams is not available");
+          out = { file: opts.create(m.template, m.folder, m.name) };
+        } catch (e) {
+          out = { error: String(e?.message ?? e) };
+        }
+        send(c, { t: "created", id: typeof m.id === "string" ? m.id.slice(0, 64) : null, ...out });
       } else if (m.t === "selection" && Array.isArray(m.ids)) {
         const ids = [...new Set(m.ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, 500);
         selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
@@ -42602,12 +42658,14 @@ function createHub(opts) {
       rooms.get(file2)?.delete(c);
       selections.delete(c);
       if (rooms.get(file2)?.size === 0) rooms.delete(file2);
+      diagramsChanged();
     });
   }
   function setRequests(file2, list) {
     requests.set(file2, list.slice(-MAX_REQUESTS));
     persist(file2);
     broadcast(file2, { t: "requests", requests: requests.get(file2) });
+    diagramsChanged();
   }
   function addRequest(file2, r) {
     load(file2);
@@ -42642,6 +42700,7 @@ function createHub(opts) {
     notes.set(file2, list);
     persist(file2);
     broadcast(file2, { t: "notes", notes: list });
+    diagramsChanged();
     return { ok: true, id: note.id, count: list.length };
   }
   function selection(file2) {
@@ -42658,6 +42717,7 @@ function createHub(opts) {
     notes.delete(file2);
     persist(file2);
     broadcast(file2, { t: "notes", notes: [] });
+    diagramsChanged();
     return { ok: true, count: 0 };
   }
   return {
@@ -42683,23 +42743,27 @@ function createHub(opts) {
     async applyingPatch(file2, fn) {
       applying.add(file2);
       broadcast(file2, agentMsg(file2));
+      diagramsChanged();
       try {
         return await fn();
       } finally {
         applying.delete(file2);
         broadcast(file2, agentMsg(file2));
+        diagramsChanged();
       }
     },
+    diagramsChanged,
     clients: () => [...rooms.values()].reduce((n, s) => n + s.size, 0),
     close() {
       clearInterval(timer);
+      if (diagramsTimer) clearTimeout(diagramsTimer);
       store?.flush();
       for (const f of watched) unwatchFile(f);
       for (const s of rooms.values()) for (const c of s) c.ws.terminate();
     }
   };
 }
-var MAX_REQUESTS, MAX_REQUEST_TEXT, MAX_NOTES, MAX_NOTE_TEXT;
+var MAX_REQUESTS, MAX_REQUEST_TEXT, MAX_NOTES, MAX_NOTE_TEXT, MAX_RECENT;
 var init_sync_hub = __esm({
   "apps/daemon/src/sync-hub.ts"() {
     "use strict";
@@ -42708,6 +42772,7 @@ var init_sync_hub = __esm({
     MAX_REQUEST_TEXT = 2e3;
     MAX_NOTES = 50;
     MAX_NOTE_TEXT = 500;
+    MAX_RECENT = 50;
   }
 });
 
@@ -42740,10 +42805,46 @@ var init_assets = __esm({
   }
 });
 
+// apps/daemon/src/templates.ts
+import { readFileSync as readFileSync4 } from "node:fs";
+import { join as join6 } from "node:path";
+import { inflateRawSync } from "node:zlib";
+function decompress(text2) {
+  return decodeURIComponent(inflateRawSync(Buffer.from(text2.trim(), "base64")).toString("latin1"));
+}
+function templateXml(id) {
+  const t = TEMPLATES.find((x) => x.id === id);
+  if (!t) throw new Error(`unknown template ${String(id)}`);
+  if (!t.file) return BLANK;
+  const raw = readFileSync4(join6(getWebapp(), "templates", t.file), "utf8");
+  const pages = raw.replace(/<diagram([^>]*)>([^<]+)<\/diagram>/g, (_m, attrs, body) => `<diagram${attrs}>${decompress(body)}</diagram>`);
+  return pages.replace(/<mxfile[^>]*>/, "<mxfile>") + "\n";
+}
+var TEMPLATES, templateList, BLANK;
+var init_templates = __esm({
+  "apps/daemon/src/templates.ts"() {
+    "use strict";
+    init_assets();
+    TEMPLATES = [
+      { id: "blank", name: "Blank diagram", file: null },
+      { id: "flowchart", name: "Flowchart", file: "basic/flowchart.xml" },
+      { id: "sequence", name: "Sequence", file: "basic/sequence.xml" },
+      { id: "erd", name: "Entity relation", file: "basic/erd.xml" },
+      { id: "classes", name: "Class diagram", file: "basic/classes.xml" },
+      { id: "swimlanes", name: "Swimlanes", file: "basic/swimlanes.xml" },
+      { id: "aws", name: "AWS architecture", file: "cloud/aws/aws_1.xml" },
+      { id: "mindmap", name: "Mind map", file: "basic/mindmap.xml" }
+    ];
+    templateList = () => TEMPLATES.map((t) => ({ id: t.id, name: t.name, thumb: t.file ? `/templates/${t.file.replace(/\.xml$/, ".png")}` : null }));
+    BLANK = `<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>
+`;
+  }
+});
+
 // apps/web/src/server.ts
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join as join6, normalize, sep } from "node:path";
+import { extname, join as join7, normalize, sep } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function brandIndex(html) {
   return html.replace(/<title>[\s\S]*?<\/title>/, "<title>Diagent</title>").replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, "").replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">').replace(/<link rel="canonical"[^>]*>/, "").replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="diagent-manifest.json">').replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">').replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">').replace(/<link rel="shortcut icon"[^>]*>/, "").replace("</head>", '<link rel="stylesheet" type="text/css" href="diagent-brand.css"></head>').replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Diagent">').replace(/<noscript>[\s\S]*?<\/noscript>/, "<noscript><h1>Diagent</h1><p>JavaScript is required.</p></noscript>");
@@ -42768,23 +42869,24 @@ async function handleRequest(req, res, host = HOST) {
         return res.end();
       }
       res.writeHead(200, { ...headers, "Content-Type": MIME[".html"] });
-      return res.end(brandIndex(await readText(join6(getWebapp(), "index.html"))));
+      return res.end(brandIndex(await readText(join7(getWebapp(), "index.html"))));
     }
     if (url2.pathname === "/js/PreConfig.js") {
       const body = [
-        await readText(join6(getWebapp(), "js/PreConfig.js")),
+        await readText(join7(getWebapp(), "js/PreConfig.js")),
         await readText(assetPath.webJs("diagent-config.js")),
         await readText(assetPath.webJs("keys.js")),
         await readText(assetPath.webJs("brand.js")),
         await readText(assetPath.webJs("sync.js")),
         await readText(assetPath.webJs("header.js")),
         await readText(assetPath.webJs("activity.js")),
+        await readText(assetPath.webJs("sidebar.js")),
         await readText(assetPath.webJs("agent.js"))
       ].join("\n");
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(body);
     }
-    if (url2.pathname === "/diagent-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js" || url2.pathname === "/agent.js") {
+    if (url2.pathname === "/diagent-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js" || url2.pathname === "/sidebar.js" || url2.pathname === "/agent.js") {
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(await readText(assetPath.webJs(url2.pathname.slice(1))));
     }
@@ -42794,7 +42896,7 @@ async function handleRequest(req, res, host = HOST) {
       return res.end(await readFile(brand[0]));
     }
     if (url2.pathname.startsWith("/brand/")) {
-      const f = normalize(join6(ASSETS, decodeURIComponent(url2.pathname.slice(7))));
+      const f = normalize(join7(ASSETS, decodeURIComponent(url2.pathname.slice(7))));
       const fst = f.startsWith(ASSETS + sep) ? await stat(f).catch(() => null) : null;
       if (!fst?.isFile()) {
         res.writeHead(404, headers);
@@ -42805,7 +42907,7 @@ async function handleRequest(req, res, host = HOST) {
     }
     const webapp2 = getWebapp();
     const root = webapp2 + sep;
-    const file2 = normalize(join6(webapp2, decodeURIComponent(url2.pathname)));
+    const file2 = normalize(join7(webapp2, decodeURIComponent(url2.pathname)));
     if (!file2.startsWith(root)) {
       res.writeHead(403, headers);
       return res.end();
@@ -42877,7 +42979,7 @@ var init_server3 = __esm({
     };
     ASSETS = assetPath.brandDir;
     BRAND = {
-      "/favicon.ico": [join6(ASSETS, "favicon.ico"), MIME[".ico"]],
+      "/favicon.ico": [join7(ASSETS, "favicon.ico"), MIME[".ico"]],
       "/diagent-brand.css": [assetPath.webBrand("brand.css"), MIME[".css"]],
       "/images/manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
       "/diagent-manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
@@ -42897,9 +42999,9 @@ var init_server3 = __esm({
 // apps/daemon/src/daemon.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { createHash as createHash3, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync4, realpathSync, renameSync as renameSync3, rmdirSync, statSync, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, renameSync as renameSync3, rmdirSync, statSync, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join7, resolve as resolve4 } from "node:path";
+import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join8, resolve as resolve4 } from "node:path";
 import { createServer as createHttp } from "node:http";
 import { createServer as createNet } from "node:net";
 function canonFile(file2) {
@@ -42908,7 +43010,7 @@ function canonFile(file2) {
   if (!/\.(drawio|dio)$/i.test(file2)) throw new Error(`file must end in .drawio or .dio: ${file2}`);
   const abs = resolve4(file2);
   try {
-    return join7(realpathSync(dirname3(abs)), basename(abs));
+    return join8(realpathSync(dirname3(abs)), basename(abs));
   } catch {
     return abs;
   }
@@ -42975,7 +43077,7 @@ function acquireLock(path) {
       }
       let held;
       try {
-        held = readFileSync4(path, "utf8");
+        held = readFileSync5(path, "utf8");
       } catch {
         continue;
       }
@@ -42992,7 +43094,7 @@ function acquireLock(path) {
         continue;
       }
       try {
-        if (lockHolderAlive2(readFileSync4(path, "utf8"))) return false;
+        if (lockHolderAlive2(readFileSync5(path, "utf8"))) return false;
         unlinkSync3(path);
       } catch {
       } finally {
@@ -43049,7 +43151,9 @@ async function startDaemon(opts) {
   const history = createHistory(historyDir(opts.home));
   const recordVersion = (file2, meta3) => {
     try {
-      return history.record(file2, readFileSync4(file2, "utf8"), meta3);
+      const v = history.record(file2, readFileSync5(file2, "utf8"), meta3);
+      if (v) hub.diagramsChanged();
+      return v;
     } catch {
       return null;
     }
@@ -43066,14 +43170,38 @@ async function startDaemon(opts) {
     },
     onSaved: (file2, author) => {
       recordVersion(file2, { author, summary: author === "tab" ? "edited in the editor" : "changed on disk" });
+    },
+    // Left sidebar: files with a history that are still on disk. The first version says who made the file.
+    known: () => history.files().filter((h) => existsSync(h.file)).map((h) => ({ file: h.file, created: h.first.at, by: h.first.author, changed: h.last.at })),
+    templates: templateList,
+    // New dialog: a bare .drawio name in an existing folder, never over an existing file.
+    create: (template, folder, name) => {
+      if (typeof name !== "string" || !/^[^/\\\0]{1,200}\.drawio$/.test(name) || name.startsWith(".")) throw new Error("the name must be a file name ending in .drawio");
+      if (typeof folder !== "string" || !isAbsolute3(folder)) throw new Error("the folder must be an absolute path");
+      let dir2;
+      try {
+        dir2 = realpathSync(folder);
+        if (!statSync(dir2).isDirectory()) throw new Error();
+      } catch {
+        throw new Error(`no such folder: ${folder}`);
+      }
+      const xml = templateXml(template);
+      const file2 = join8(dir2, name);
+      try {
+        writeFileSync3(file2, xml, { flag: "wx" });
+      } catch (e) {
+        throw new Error(e?.code === "EEXIST" ? `${name} already exists in ${dir2}` : `cannot write ${file2}`);
+      }
+      recordVersion(file2, { author: "tab", summary: "created from a template" });
+      return file2;
     }
   });
   const codes = /* @__PURE__ */ new Map();
-  const sessionsFile = join7(dir, "sessions.json");
+  const sessionsFile = join8(dir, "sessions.json");
   const sha = (v) => createHash3("sha256").update(v).digest("hex");
   const cookies = /* @__PURE__ */ new Set();
   try {
-    for (const h of JSON.parse(readFileSync4(sessionsFile, "utf8"))) if (typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) cookies.add(h);
+    for (const h of JSON.parse(readFileSync5(sessionsFile, "utf8"))) if (typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) cookies.add(h);
   } catch {
   }
   const addCookie = (sid) => {
@@ -43502,6 +43630,7 @@ var init_daemon = __esm({
     init_state();
     init_activity();
     init_sync_hub();
+    init_templates();
     await init_server3();
     OPEN_CODE_TTL_MS = 12e4;
     RPC_BODY_LIMIT = 8 * 1024 * 1024;
@@ -43569,19 +43698,19 @@ var init_engine_api = __esm({
 
 // apps/daemon/src/drawio.ts
 import { createHash as createHash4 } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync as mkdirSync5, readFileSync as readFileSync5, rmSync, renameSync as renameSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { createWriteStream, existsSync as existsSync2, mkdirSync as mkdirSync5, readFileSync as readFileSync6, rmSync, renameSync as renameSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, join as join8, resolve as resolve5, sep as sep2 } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { dirname as dirname4, join as join9, resolve as resolve5, sep as sep2 } from "node:path";
+import { inflateRawSync as inflateRawSync2 } from "node:zlib";
 function dataDir() {
-  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join8(homedir3(), ".diagent");
+  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join9(homedir3(), ".diagent");
 }
 function webappOf(dir) {
-  for (const d2 of [join8(dir, "src/main/webapp"), dir]) if (existsSync(join8(d2, "index.html"))) return d2;
+  for (const d2 of [join9(dir, "src/main/webapp"), dir]) if (existsSync2(join9(d2, "index.html"))) return d2;
   return null;
 }
 function extractWebapp(zipFile, outDir) {
-  const buf = readFileSync5(zipFile);
+  const buf = readFileSync6(zipFile);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
     if (buf.readUInt32LE(i) === 101010256) {
@@ -43607,7 +43736,7 @@ function extractWebapp(zipFile, outDir) {
     if (name.includes("\\") || !target.startsWith(root)) throw new DrawioError(`draw.war has an unsafe path: ${name}`);
     const dataStart = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(dataStart, dataStart + csize);
-    const out = method === 0 ? raw : method === 8 ? inflateRawSync(raw) : null;
+    const out = method === 0 ? raw : method === 8 ? inflateRawSync2(raw) : null;
     if (!out) throw new DrawioError(`draw.war uses an unsupported zip method for ${name}`);
     mkdirSync5(dirname4(target), { recursive: true });
     writeFileSync4(target, out);
@@ -43652,17 +43781,17 @@ async function installDrawio(dest, onProgress = () => {
   if (isReady(dest)) return;
   const base = dirname4(dest);
   mkdirSync5(base, { recursive: true });
-  const lock = join8(base, `.lock-${DRAWIO_VERSION}`);
+  const lock = join9(base, `.lock-${DRAWIO_VERSION}`);
   for (; ; ) {
     try {
       mkdirSync5(lock);
-      writeFileSync4(join8(lock, "pid"), String(process.pid));
+      writeFileSync4(join9(lock, "pid"), String(process.pid));
       break;
     } catch (e) {
       if (e?.code !== "EEXIST") throw e;
       let holder = 0;
       try {
-        holder = Number(readFileSync5(join8(lock, "pid"), "utf8"));
+        holder = Number(readFileSync6(join9(lock, "pid"), "utf8"));
       } catch {
       }
       const age = (() => {
@@ -43681,7 +43810,7 @@ async function installDrawio(dest, onProgress = () => {
       if (isReady(dest)) return;
     }
   }
-  const tmp = join8(base, `.tmp-${DRAWIO_VERSION}-${process.pid}`);
+  const tmp = join9(base, `.tmp-${DRAWIO_VERSION}-${process.pid}`);
   try {
     if (isReady(dest)) return;
     rmSync(tmp, { recursive: true, force: true });
@@ -43690,7 +43819,7 @@ async function installDrawio(dest, onProgress = () => {
     const sha = process.env.DIAGENT_DRAWIO_SHA256 ?? DRAWIO_SHA256;
     onProgress(`downloading draw.io ${DRAWIO_VERSION} (about 55 MB, first run only)`);
     try {
-      await download(url2, join8(tmp, "draw.war"), sha, onProgress);
+      await download(url2, join9(tmp, "draw.war"), sha, onProgress);
     } catch (e) {
       if (e instanceof DrawioError) throw e;
       const why = e?.name === "AbortError" ? "the connection stalled for 30 seconds" : e?.cause?.code ?? e?.cause?.errors?.[0]?.code ?? e?.message ?? String(e);
@@ -43699,8 +43828,8 @@ async function installDrawio(dest, onProgress = () => {
       );
     }
     onProgress(`unpacking draw.io ${DRAWIO_VERSION}`);
-    const webapp2 = join8(tmp, "webapp");
-    extractWebapp(join8(tmp, "draw.war"), webapp2);
+    const webapp2 = join9(tmp, "webapp");
+    extractWebapp(join9(tmp, "draw.war"), webapp2);
     if (!isReady(webapp2)) throw new DrawioError("draw.war has no webapp (index.html or js/app.min.js is missing)");
     rmSync(dest, { recursive: true, force: true });
     renameSync4(webapp2, dest);
@@ -43732,8 +43861,8 @@ var init_drawio = __esm({
     DRAWIO_BYTES = 54537157;
     DrawioError = class extends Error {
     };
-    drawioDir = (data = dataDir()) => join8(data, "drawio", DRAWIO_VERSION);
-    isReady = (dest) => existsSync(join8(dest, "js/app.min.js")) && existsSync(join8(dest, "index.html"));
+    drawioDir = (data = dataDir()) => join9(data, "drawio", DRAWIO_VERSION);
+    isReady = (dest) => existsSync2(join9(dest, "js/app.min.js")) && existsSync2(join9(dest, "index.html"));
     pidAlive3 = (pid) => {
       try {
         process.kill(pid, 0);
@@ -43749,11 +43878,11 @@ var init_drawio = __esm({
 // apps/daemon/src/chrome.ts
 import { accessSync, constants } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { delimiter, join as join9 } from "node:path";
+import { delimiter, join as join10 } from "node:path";
 function findChrome() {
   const home = homedir4();
-  const fixed = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join9(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")] : ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
-  const onPath = process.platform === "darwin" ? [] : (process.env.PATH ?? "").split(delimiter).flatMap((d2) => ["google-chrome", "google-chrome-stable"].map((n) => join9(d2, n)));
+  const fixed = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join10(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")] : ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
+  const onPath = process.platform === "darwin" ? [] : (process.env.PATH ?? "").split(delimiter).flatMap((d2) => ["google-chrome", "google-chrome-stable"].map((n) => join10(d2, n)));
   for (const p of [...fixed, ...onPath]) {
     try {
       accessSync(p, constants.X_OK);
@@ -43778,7 +43907,7 @@ var init_chrome = __esm({
 
 // apps/daemon/src/status.ts
 import { mkdirSync as mkdirSync6, unlinkSync as unlinkSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 function writeStatus(home, state, message) {
   try {
     mkdirSync6(runDir2(home), { recursive: true, mode: 448 });
@@ -43797,7 +43926,7 @@ var init_status = __esm({
   "apps/daemon/src/status.ts"() {
     "use strict";
     init_paths();
-    statusPath = (home) => join10(runDir2(home), "status.json");
+    statusPath = (home) => join11(runDir2(home), "status.json");
   }
 });
 
@@ -43809,8 +43938,8 @@ __export(engine_exports, {
 });
 import { createServer as createServer2 } from "node:http";
 import { readFile as readFile2, open as openFile, rename as rename2, mkdir as mkdir2, unlink as unlink2 } from "node:fs/promises";
-import { existsSync as existsSync2, statSync as statSync3, createReadStream } from "node:fs";
-import { dirname as dirname5, extname as extname2, join as join11, resolve as resolve6, sep as sep3 } from "node:path";
+import { existsSync as existsSync3, statSync as statSync3, createReadStream } from "node:fs";
+import { dirname as dirname5, extname as extname2, join as join12, resolve as resolve6, sep as sep3 } from "node:path";
 import { chromium } from "playwright-core";
 async function createEngine(opts = {}) {
   const engine = new Engine({ port: 0, ...opts });
@@ -43843,14 +43972,14 @@ async function createEngine(opts = {}) {
     close: () => engine.close()
   };
 }
-var URL_PARAMS, BLANK, MIME2, CAPTURE_UI, LABEL_IDS, Engine;
+var URL_PARAMS, BLANK2, MIME2, CAPTURE_UI, LABEL_IDS, Engine;
 var init_engine = __esm({
   "apps/daemon/src/engine.ts"() {
     "use strict";
     init_src();
     init_assets();
     URL_PARAMS = "offline=1&local=1&stealth=1&splash=0&plugins=0&gapi=0&od=0&gh=0&gl=0&tr=0&lang=en";
-    BLANK = `<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`;
+    BLANK2 = `<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`;
     MIME2 = {
       ".html": "text/html",
       ".js": "text/javascript",
@@ -43955,8 +44084,8 @@ var init_engine = __esm({
             res.statusCode = 400;
             return res.end();
           }
-          const file2 = resolve6(join11(root, path === "/" ? "index.html" : path));
-          if (!file2.startsWith(root + sep3) || !existsSync2(file2) || statSync3(file2).isDirectory()) {
+          const file2 = resolve6(join12(root, path === "/" ? "index.html" : path));
+          if (!file2.startsWith(root + sep3) || !existsSync3(file2) || statSync3(file2).isDirectory()) {
             res.statusCode = 404;
             return res.end();
           }
@@ -44037,7 +44166,7 @@ var init_engine = __esm({
           await page.evaluate((x) => {
             window.diagent.loadXml(x);
             window.diagentSync.reset();
-          }, text2 === null || text2.trim() === "" ? BLANK : text2);
+          }, text2 === null || text2.trim() === "" ? BLANK2 : text2);
           this.disk.set(file2, text2);
           this.pages.set(file2, page);
         } catch (e) {
@@ -44058,7 +44187,7 @@ var init_engine = __esm({
         const text2 = await this.readDisk(file2);
         if (text2 === null || text2 === this.disk.get(file2)) return false;
         const base = this.disk.get(file2) ?? null;
-        const r = await page.evaluate(([x, b]) => window.diagentSync.load(x, b), [text2.trim() === "" ? BLANK : text2, base && base.trim() !== "" ? base : null]);
+        const r = await page.evaluate(([x, b]) => window.diagentSync.load(x, b), [text2.trim() === "" ? BLANK2 : text2, base && base.trim() !== "" ? base : null]);
         this.disk.set(file2, text2);
         if (r.merged) return "merged";
         this.reloaded.add(file2);
@@ -44246,11 +44375,11 @@ var doctor_exports = {};
 __export(doctor_exports, {
   doctor: () => doctor
 });
-import { existsSync as existsSync3, readFileSync as readFileSync6 } from "node:fs";
+import { existsSync as existsSync4, readFileSync as readFileSync7 } from "node:fs";
 import { createRequire } from "node:module";
 import { connect as connect2 } from "node:net";
 import { homedir as homedir5 } from "node:os";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 async function doctor() {
   let bad = 0;
   const line = (tag, text2) => {
@@ -44260,7 +44389,7 @@ async function doctor() {
   const major = Number(process.versions.node.split(".")[0]);
   major >= MIN_NODE ? line("ok", `Node ${process.versions.node}`) : line("FAIL", `Node ${process.versions.node} is too old; Diagent needs Node ${MIN_NODE} or newer (https://nodejs.org)`);
   try {
-    const v = JSON.parse(readFileSync6(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
+    const v = JSON.parse(readFileSync7(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
     line("ok", `playwright-core ${v}`);
   } catch {
     line("FAIL", "playwright-core is not installed. Claude Code installs it when it installs the plugin (npm must be on PATH). Reinstall the plugin: claude plugin uninstall diagent@diagent && claude plugin install diagent@diagent");
@@ -44283,10 +44412,10 @@ async function doctor() {
     s.once("connect", () => (s.destroy(), res(true)));
     s.once("error", () => res(false));
   });
-  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join12(homedir5(), ".diagent")})`);
-  if (!up && existsSync3(statusPath())) {
+  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join13(homedir5(), ".diagent")})`);
+  if (!up && existsSync4(statusPath())) {
     try {
-      const st = JSON.parse(readFileSync6(statusPath(), "utf8"));
+      const st = JSON.parse(readFileSync7(statusPath(), "utf8"));
       line(st.state === "error" ? "FAIL" : "info", `last daemon start: ${st.state}: ${st.message}`);
     } catch {
     }
@@ -44307,7 +44436,7 @@ var init_doctor = __esm({
 });
 
 // apps/daemon/src/diagent.ts
-import { dirname as dirname6, join as join13, sep as sep4 } from "node:path";
+import { dirname as dirname6, join as join14, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 var cmd = process.argv[2];
 var self = fileURLToPath4(import.meta.url);
@@ -44319,7 +44448,7 @@ if (!process.env.DIAGENT_DATA) {
   if (process.env.CLAUDE_PLUGIN_DATA) process.env.DIAGENT_DATA = process.env.CLAUDE_PLUGIN_DATA;
   else if (i > 0 && parts.length === i + 5) {
     const id = `${parts[i + 2]}@${parts[i + 1]}`.replace(/[^A-Za-z0-9_-]/g, "-");
-    process.env.DIAGENT_DATA = join13(parts.slice(0, i).join(sep4) || sep4, "data", id);
+    process.env.DIAGENT_DATA = join14(parts.slice(0, i).join(sep4) || sep4, "data", id);
   }
 }
 if (cmd === "mcp" || cmd === "open") await init_cli().then(() => cli_exports);
