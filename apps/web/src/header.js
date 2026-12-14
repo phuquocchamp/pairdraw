@@ -94,6 +94,13 @@
     renderSave();
     renderName();
 
+    // The toolbar's panels menu (Toolbar.init adds it first, then a separator) repeats the View menu: drop both.
+    var tbFirst = ui.toolbarContainer.querySelector('.geToolbar > .geButton:first-child');
+    if (tbFirst && tbFirst.nextElementSibling && tbFirst.nextElementSibling.className === 'geSeparator') {
+      tbFirst.parentNode.removeChild(tbFirst.nextElementSibling);
+      tbFirst.parentNode.removeChild(tbFirst);
+    }
+
     // ---- right side of the menubar row ----
     var right = el('div', 'dg-right');
     var pill = el('span', 'dg-pill');
