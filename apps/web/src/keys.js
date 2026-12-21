@@ -82,16 +82,6 @@
       emit('tool', { tool: name, lock: ui.diagentToolLock });
     }
 
-    // Insert tools keep drawio semantics (insert at the pointer or view center).
-    // After one insert the tool goes back to select unless the lock (Q) is on.
-    function insertTool(name, insert) {
-      return function (evt) {
-        leaveModes();
-        insert(evt);
-        setTool(ui.diagentToolLock ? name : 'select');
-      };
-    }
-
     function insertAction(actionName) {
       return function (evt) { actions.get(actionName).funct(evt); };
     }
@@ -107,11 +97,28 @@
         graph.setCellStyles('endArrow', 'none', graph.getSelectionCells());
       },
     };
+    var EDGES = { arrow: true, line: true };
+    var SHAPE_TOOLS = ['rectangle', 'rhombus', 'ellipse', 'arrow', 'line'];
 
+    // After one insert the tool goes back to select unless the lock (Q) is on.
+    function finish(name) {
+      setTool(ui.diagentToolLock ? name : 'select');
+    }
+
+    // Shape tools only arm, as in Excalidraw: a drag on the canvas draws the shape, a click inserts it
+    // at its default size (drawHandler below), Enter inserts it at the view center.
     actions.addAction('diagentToolSelect', function () { leaveModes(); setTool('select'); });
-    Object.keys(inserters).forEach(function (name) {
-      var key = 'diagentTool' + name.charAt(0).toUpperCase() + name.slice(1);
-      actions.addAction(key, insertTool(name, inserters[name]));
+    SHAPE_TOOLS.forEach(function (name) {
+      actions.addAction('diagentTool' + name.charAt(0).toUpperCase() + name.slice(1), function () {
+        leaveModes();
+        setTool(name);
+      });
+    });
+    // Text keeps drawio's insert-and-edit, so the letters typed after T go into the label, not to tool keys.
+    actions.addAction('diagentToolText', function (evt) {
+      leaveModes();
+      inserters.text(evt);
+      finish('text');
     });
     actions.addAction('diagentToolFreehand', function () {
       leaveModes();
@@ -130,15 +137,120 @@
       emit('tool', { tool: ui.diagentTool, lock: ui.diagentToolLock });
     });
 
-    // Lock: a click on empty canvas repeats the armed insert tool at the pointer.
     graph.addListener(mxEvent.CLICK, function (sender, evt) {
       var cell = evt.getProperty('cell');
-      var native = evt.getProperty('event');
-      if (ui.diagentTool === 'eraser' && cell != null) {
-        graph.removeCells([cell]);
-      } else if (cell == null && ui.diagentToolLock && inserters[ui.diagentTool]) {
-        inserters[ui.diagentTool](native);
+      if (ui.diagentTool === 'eraser' && cell != null) graph.removeCells([cell]);
+    });
+
+    // Inserts with drawio's own action (its style and default size), then moves the new cell to the
+    // pointer: a and b are graph points, b is null for a click. Edges attach to the vertices at their ends.
+    // One model update, so one undo step.
+    function insertAt(name, a, b, source, target) {
+      var model = graph.getModel();
+      model.beginUpdate();
+      try {
+        inserters[name](null);
+        var cell = graph.getSelectionCell();
+        if (cell == null) return;
+        var geo = cell.geometry.clone();
+        if (EDGES[name]) {
+          geo.setTerminalPoint(a, true);
+          geo.setTerminalPoint(b || new mxPoint(a.x + graph.defaultEdgeLength, a.y), false);
+          geo.points = [];
+          if (source != null) model.setTerminal(cell, source, true);
+          if (target != null && target !== source) model.setTerminal(cell, target, false);
+        } else if (b != null && name !== 'text') {
+          geo.x = Math.min(a.x, b.x);
+          geo.y = Math.min(a.y, b.y);
+          geo.width = Math.max(Math.abs(b.x - a.x), graph.gridSize);
+          geo.height = Math.max(Math.abs(b.y - a.y), graph.gridSize);
+        } else {
+          geo.x = a.x - geo.width / 2;
+          geo.y = a.y - geo.height / 2;
+        }
+        model.setGeometry(cell, geo);
+      } finally {
+        model.endUpdate();
       }
+    }
+
+    var DRAG_MIN = 4; // px: less is a click
+    var PREVIEW = { rectangle: mxRectangleShape, rhombus: mxRhombus, ellipse: mxEllipse };
+    var drag = null;
+
+    function vertexAt(me) {
+      var cell = graph.getCellAt(me.getGraphX(), me.getGraphY());
+      return cell != null && graph.getModel().isVertex(cell) ? cell : null;
+    }
+    function dragged(me) {
+      return Math.abs(me.getGraphX() - drag.x) >= DRAG_MIN || Math.abs(me.getGraphY() - drag.y) >= DRAG_MIN;
+    }
+    function drawPreview(me) {
+      var x = me.getGraphX(), y = me.getGraphY();
+      if (drag.shape == null) {
+        drag.shape = EDGES[drag.tool] ? new mxPolyline([], '#0b57d0', 1) : new (PREVIEW[drag.tool] || mxRectangleShape)(new mxRectangle(), null, '#0b57d0', 1);
+        drag.shape.isDashed = true;
+        drag.shape.pointerEvents = false;
+        drag.shape.init(graph.view.getOverlayPane());
+      }
+      if (EDGES[drag.tool]) drag.shape.points = [new mxPoint(drag.x, drag.y), new mxPoint(x, y)];
+      else drag.shape.bounds = new mxRectangle(Math.min(drag.x, x), Math.min(drag.y, y), Math.abs(x - drag.x), Math.abs(y - drag.y));
+      drag.shape.redraw();
+    }
+    function endDrag() {
+      if (drag != null && drag.shape != null) drag.shape.destroy();
+      drag = null;
+    }
+
+    var drawHandler = {
+      mouseDown: function (sender, me) {
+        var name = ui.diagentTool;
+        if (!(SHAPE_TOOLS.indexOf(name) >= 0 || name === 'text') || !graph.isEnabled() || graph.isEditing() ||
+            !mxEvent.isLeftMouseButton(me.getEvent())) return;
+        drag = { tool: name, x: me.getGraphX(), y: me.getGraphY(), start: graph.getPointForEvent(me.getEvent(), false), source: vertexAt(me), shape: null };
+        me.consume();
+      },
+      mouseMove: function (sender, me) {
+        if (drag == null) return;
+        if (drag.tool !== 'text' && dragged(me)) drawPreview(me);
+        me.consume();
+      },
+      mouseUp: function (sender, me) {
+        if (drag == null) return;
+        var d = drag, moved = d.tool !== 'text' && dragged(me);
+        endDrag();
+        insertAt(d.tool, d.start, moved ? graph.getPointForEvent(me.getEvent(), false) : null, d.source, moved ? vertexAt(me) : null);
+        finish(d.tool);
+        me.consume();
+      },
+    };
+    // First in line, so a drag with a tool armed draws instead of starting drawio's rubberband or panning
+    graph.addMouseListener(drawHandler);
+    graph.mouseListeners.unshift(graph.mouseListeners.pop());
+
+    // Enter inserts the armed shape at the view center and starts editing a vertex label (keyboard only use).
+    // Escape disarms. Capture phase: drawio's own Enter and Escape handling runs after.
+    document.addEventListener('keydown', function (evt) {
+      var name = ui.diagentTool;
+      if (evt.keyCode === 27) {
+        endDrag();
+        if (SHAPE_TOOLS.indexOf(name) >= 0 || name === 'text') setTool('select');
+        return;
+      }
+      if (evt.keyCode !== 13 || evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey || ui.dialog != null) return;
+      if (SHAPE_TOOLS.indexOf(name) < 0 || graph.isEditing() || !graph.container.contains(document.activeElement)) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      inserters[name](null);
+      if (!EDGES[name] && graph.getSelectionCell() != null) graph.startEditingAtCell(graph.getSelectionCell());
+      finish(name);
+    }, true);
+
+    var drawCss = document.createElement('style');
+    drawCss.textContent = '.dg-drawing, .dg-drawing * { cursor: crosshair !important; }';
+    document.head.appendChild(drawCss);
+    window.addEventListener('diagent:tool', function (e) {
+      graph.container.classList.toggle('dg-drawing', SHAPE_TOOLS.indexOf(e.detail.tool) >= 0 || e.detail.tool === 'text');
     });
 
     function shapeOf(cell) {

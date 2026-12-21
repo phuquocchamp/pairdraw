@@ -26,8 +26,12 @@ describe('Excalidraw preset (default)', () => {
   });
 
   for (const key of ['r', '2']) {
-    it(`${key}: rectangle`, async () => {
+    it(`${key}: arms the rectangle tool, Enter inserts it and edits its label`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('rectangle');
+      expect(await cells(page)).toHaveLength(0);
+      await page.keyboard.press('Enter');
+      expect(await graphEval(page, (g) => g.isEditing())).toBe(true);
       const [c] = await selection(page);
       expect(c.shape).not.toBe('rhombus');
       expect(c.shape).not.toBe('ellipse');
@@ -40,6 +44,8 @@ describe('Excalidraw preset (default)', () => {
   for (const key of ['d', '3']) {
     it(`${key}: rhombus`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('rhombus');
+      await page.keyboard.press('Enter');
       const [c] = await selection(page);
       expect(c.shape).toBe('rhombus');
     });
@@ -48,6 +54,8 @@ describe('Excalidraw preset (default)', () => {
   for (const key of ['o', '4']) {
     it(`${key}: ellipse`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('ellipse');
+      await page.keyboard.press('Enter');
       const [c] = await selection(page);
       expect(c.shape).toBe('ellipse');
     });
@@ -56,6 +64,8 @@ describe('Excalidraw preset (default)', () => {
   for (const key of ['a', '5']) {
     it(`${key}: arrow (edge with arrowhead)`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('arrow');
+      await page.keyboard.press('Enter');
       const [c] = await selection(page);
       expect(c.edge).toBe(true);
       expect(c.style).not.toContain('endArrow=none');
@@ -65,6 +75,8 @@ describe('Excalidraw preset (default)', () => {
   for (const key of ['l', '6']) {
     it(`${key}: line (edge without arrowhead)`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('line');
+      await page.keyboard.press('Enter');
       const [c] = await selection(page);
       expect(c.edge).toBe(true);
       expect(c.style).toContain('endArrow=none');
@@ -93,6 +105,9 @@ describe('Excalidraw preset (default)', () => {
   for (const key of ['e', '0']) {
     it(`${key}: eraser tool deletes the clicked cell`, async () => {
       await page.keyboard.press('r');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(200); // the label editor needs a moment to take focus
+      await page.keyboard.press('Escape'); // stops label editing, keeps the selection
       const [c] = await selection(page);
       await page.keyboard.press('Escape');
       await page.keyboard.press(key);
@@ -121,7 +136,17 @@ describe('Excalidraw preset (default)', () => {
 
   it('letter tool keys work while a cell is selected (drawio would type a label)', async () => {
     await page.keyboard.press('r');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200); // the label editor needs a moment to take focus
+    await page.keyboard.press('Escape');
+    expect(await selection(page)).toHaveLength(1);
     await page.keyboard.press('d');
+    expect(await tool(page)).toBe('rhombus');
+    expect(await graphEval(page, (g) => g.isEditing())).toBe(false);
+    expect((await cells(page))[0].value).toBe('');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200); // the label editor needs a moment to take focus
+    await page.keyboard.press('Escape');
     const all = await cells(page);
     expect(all).toHaveLength(2);
     expect(all[1].shape).toBe('rhombus');
@@ -130,10 +155,12 @@ describe('Excalidraw preset (default)', () => {
 
   it('q: tool lock repeats the tool on canvas clicks, off by default', async () => {
     await page.keyboard.press('r');
-    await page.mouse.click(400, 600);
-    expect(await cells(page)).toHaveLength(1); // no lock: click on empty canvas adds nothing
+    await page.mouse.click(400, 600); // a click inserts the armed tool at its default size
+    expect(await cells(page)).toHaveLength(1);
+    expect(await tool(page)).toBe('select'); // no lock: back to select
+    await page.mouse.click(900, 300);
+    expect(await cells(page)).toHaveLength(1); // so the next click on empty canvas adds nothing
 
-    await page.keyboard.press('Escape');
     await page.keyboard.press('q');
     expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(true);
     await page.keyboard.press('o');
@@ -141,7 +168,7 @@ describe('Excalidraw preset (default)', () => {
     await page.mouse.click(900, 650);
     await page.mouse.click(500, 700);
     const all = await cells(page);
-    expect(all).toHaveLength(4);
+    expect(all).toHaveLength(3); // o only arms the tool, each click adds one
     expect(all.slice(1).every((c) => c.shape === 'ellipse')).toBe(true);
 
     await page.keyboard.press('v');
@@ -174,8 +201,11 @@ describe('Excalidraw preset (default)', () => {
     expect(await pressed()).toEqual(['Selection']);
 
     await page.click('.dg-tool[aria-label^="Rectangle"]');
-    expect((await cells(page))[0].shape).not.toBe('ellipse');
-    expect(await tool(page)).toBe('select');
+    expect(await pressed()).toEqual(['Rectangle']); // a click arms the tool
+    expect(await cells(page)).toHaveLength(0);
+    await page.mouse.click(700, 500);
+    expect(await cells(page)).toHaveLength(1);
+    expect(await pressed()).toEqual(['Selection']);
     await page.click('.dg-tool[aria-label^="Keep tool active"]');
     await page.click('.dg-tool[aria-label^="Ellipse"]');
     expect(await pressed()).toEqual(['Keep tool active', 'Ellipse']);
@@ -186,8 +216,82 @@ describe('Excalidraw preset (default)', () => {
     expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
   });
 
+  const geometry = (page: Page) => page.evaluate(() => {
+    const g = (window as any).diagentUi.editor.graph;
+    return g.model.getChildCells(g.getDefaultParent()).map((c: any) => ({
+      id: c.id, x: c.geometry.x, y: c.geometry.y, w: c.geometry.width, h: c.geometry.height,
+      source: c.source?.id ?? null, target: c.target?.id ?? null,
+    }));
+  });
+  const dragOn = async (x1: number, y1: number, x2: number, y2: number) => {
+    await page.mouse.move(x1, y1);
+    await page.mouse.down();
+    await page.mouse.move(x2, y2, { steps: 6 });
+    await page.mouse.up();
+  };
+
+  it('drag with an armed shape tool draws it at the dragged size, as one undo step', async () => {
+    await page.keyboard.press('2');
+    await dragOn(500, 300, 700, 400);
+    const [r] = await geometry(page);
+    expect(Math.abs(r.w - 200)).toBeLessThanOrEqual(10); // zoom 1, grid snap 10
+    expect(Math.abs(r.h - 100)).toBeLessThanOrEqual(10);
+    expect((await cells(page))[0].shape).not.toBe('ellipse');
+    expect(await tool(page)).toBe('select');
+    expect(await graphEval(page, (g) => g.getSelectionCount())).toBe(1);
+    await page.evaluate(() => (window as any).diagentUi.actions.get('undo').funct());
+    expect(await cells(page)).toHaveLength(0);
+
+    await page.keyboard.press('4'); // dragging up and left works too
+    await dragOn(800, 500, 650, 350);
+    const [e] = await geometry(page);
+    expect(Math.abs(e.w - 150)).toBeLessThanOrEqual(10);
+    expect((await cells(page))[0].shape).toBe('ellipse');
+    await page.screenshot({ path: `${EVIDENCE}07-drag-to-draw.png` });
+  });
+
+  it('a dragged arrow attaches to the shapes at both ends, a free end stays a point', async () => {
+    await page.keyboard.press('r');
+    await page.mouse.click(450, 350);
+    await page.keyboard.press('r');
+    await page.mouse.click(850, 350);
+    const [a, b] = await geometry(page);
+    const pa = await center(page, a.id);
+    const pb = await center(page, b.id);
+    await page.keyboard.press('5');
+    await dragOn(pa.x, pa.y, pb.x, pb.y);
+    const arrow = (await geometry(page))[2];
+    expect([arrow.source, arrow.target]).toEqual([a.id, b.id]);
+    expect((await cells(page))[2].edge).toBe(true);
+
+    await page.keyboard.press('6');
+    await dragOn(pb.x, pb.y, pb.x + 150, pb.y + 200);
+    const line = (await geometry(page))[3];
+    expect([line.source, line.target]).toEqual([b.id, null]);
+    expect((await cells(page))[3].style).toContain('endArrow=none');
+    await page.screenshot({ path: `${EVIDENCE}08-drag-arrow-attached.png` });
+  });
+
+  it('a drag with the lock on keeps the tool, Escape disarms, no tool armed means a rubberband drag', async () => {
+    await page.keyboard.press('q');
+    await page.keyboard.press('3');
+    await dragOn(450, 250, 550, 330);
+    await dragOn(700, 250, 800, 330);
+    expect((await cells(page)).map((c) => c.shape)).toEqual(['rhombus', 'rhombus']);
+    expect(await tool(page)).toBe('rhombus');
+    await page.keyboard.press('Escape');
+    expect(await tool(page)).toBe('select');
+    await page.keyboard.press('q');
+    await dragOn(400, 200, 900, 400); // select tool: drawio's rubberband selects both
+    expect(await cells(page)).toHaveLength(2);
+    expect(await graphEval(page, (g) => g.getSelectionCount())).toBe(2);
+  });
+
   it('Tab and Shift+Tab cycle rectangle, rhombus, ellipse', async () => {
     await page.keyboard.press('r');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200); // the label editor needs a moment to take focus
+    await page.keyboard.press('Escape');
     const seq: (string | null)[] = [];
     for (const k of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(k);
@@ -252,6 +356,9 @@ describe('Excalidraw preset (default)', () => {
 
   it('agent keys log and dispatch a CustomEvent, replacing drawio Ctrl+K and Ctrl+Shift+L', async () => {
     await page.keyboard.press('r');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200); // the label editor needs a moment to take focus
+    await page.keyboard.press('Escape');
     const [c] = await selection(page);
     await page.evaluate(() => {
       const w = window as any;
