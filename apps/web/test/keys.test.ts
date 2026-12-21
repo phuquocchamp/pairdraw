@@ -84,13 +84,31 @@ describe('Excalidraw preset (default)', () => {
   }
 
   for (const key of ['t', '8']) {
-    it(`${key}: text, label editing starts`, async () => {
+    it(`${key}: arms the text tool, Enter inserts text and edits it`, async () => {
       await page.keyboard.press(key);
+      expect(await tool(page)).toBe('text');
+      expect(await cells(page)).toHaveLength(0);
+      await page.keyboard.press('Enter');
       const [c] = await selection(page);
       expect(c.style).toContain('text');
       expect(await graphEval(page, (g) => g.isEditing())).toBe(true);
+      expect(await tool(page)).toBe('select');
     });
   }
+
+  it('t then a click: inserts text at the click and edits it', async () => {
+    await page.keyboard.press('t');
+    const box = (await page.locator('.geDiagramContainer').boundingBox())!;
+    const at = { x: box.x + box.width / 2 + 100, y: box.y + box.height / 2 + 60 };
+    await page.mouse.click(at.x, at.y);
+    const [c] = await selection(page);
+    expect(c.style).toContain('text');
+    expect(await graphEval(page, (g) => g.isEditing())).toBe(true);
+    const r = await graphEval(page, (g) => { const s = g.view.getState(g.getSelectionCell()); const o = g.container.getBoundingClientRect(); return { x: o.left + s.getCenterX() - g.container.scrollLeft, y: o.top + s.getCenterY() - g.container.scrollTop }; });
+    expect(Math.abs(r.x - at.x)).toBeLessThan(12);
+    expect(Math.abs(r.y - at.y)).toBeLessThan(12);
+    expect(await tool(page)).toBe('select');
+  });
 
   for (const key of ['p', '7']) {
     it(`${key}: freehand drawing mode`, async () => {
@@ -445,6 +463,7 @@ describe('keyboard-only diagram', () => {
     await type('Log');
     await page.keyboard.press('Escape');
     await page.keyboard.press('t'); // free text
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(200);
     await page.keyboard.type('built with keys only');
     await page.keyboard.press('Escape');

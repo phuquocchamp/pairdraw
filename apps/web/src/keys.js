@@ -114,12 +114,8 @@
         setTool(name);
       });
     });
-    // Text keeps drawio's insert-and-edit, so the letters typed after T go into the label, not to tool keys.
-    actions.addAction('diagentToolText', function (evt) {
-      leaveModes();
-      inserters.text(evt);
-      finish('text');
-    });
+    // Text also only arms: a click inserts it there and edits its label, Enter at the view center.
+    actions.addAction('diagentToolText', function () { leaveModes(); setTool('text'); });
     actions.addAction('diagentToolFreehand', function () {
       leaveModes();
       actions.get('insertFreehand').funct();
@@ -172,6 +168,8 @@
       } finally {
         model.endUpdate();
       }
+      var added = graph.getSelectionCell();
+      if (name === 'text' && added != null && !graph.isEditing()) graph.startEditingAtCell(added);
     }
 
     var DRAG_MIN = 4; // px: less is a click
@@ -238,11 +236,11 @@
         return;
       }
       if (evt.keyCode !== 13 || evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey || ui.dialog != null) return;
-      if (SHAPE_TOOLS.indexOf(name) < 0 || graph.isEditing() || !graph.container.contains(document.activeElement)) return;
+      if ((SHAPE_TOOLS.indexOf(name) < 0 && name !== 'text') || graph.isEditing() || !graph.container.contains(document.activeElement)) return;
       evt.preventDefault();
       evt.stopPropagation();
       inserters[name](null);
-      if (!EDGES[name] && graph.getSelectionCell() != null) graph.startEditingAtCell(graph.getSelectionCell());
+      if (!EDGES[name] && graph.getSelectionCell() != null && !graph.isEditing()) graph.startEditingAtCell(graph.getSelectionCell());
       finish(name);
     }, true);
 
