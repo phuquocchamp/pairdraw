@@ -96,6 +96,40 @@ describe("header: file name, save state, notes badge", () => {
     await context.close();
   });
 
+  it("tool group: centered in the toolbar row when it fits, else in the menubar row, never overflowing", async () => {
+    const file = join(dir, "tools.drawio");
+    writeFileSync(file, MESSY);
+    const { page, context } = await openTab(browser, live.l!.daemon, file);
+    const layout = () => page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const group = r(".dg-tools");
+      return {
+        up: document.querySelector(".geMenubarContainer")!.contains(document.querySelector(".dg-tools")),
+        main: r(".geToolbarContainer .geToolbar:not(.geToolbarEnd)").right, group,
+        end: r(".geToolbarEnd"), row: r(".geToolbarContainer"), bar: r(".geMenubarContainer"),
+        menus: Math.max(...[...document.querySelectorAll(".geMenubar > *")].map((e) => e.getBoundingClientRect().right)),
+      };
+    });
+    for (const width of [1920, 1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      const b = await layout();
+      expect(b.end.right).toBeLessThanOrEqual(b.row.right + 0.5); // fullscreen and format stay on screen
+      expect(b.row.right - b.end.right).toBeLessThan(12); // and at the right edge
+      if (b.up) {
+        expect(b.group.left).toBeGreaterThan(b.menus);
+        expect(b.group.top).toBeGreaterThanOrEqual(b.bar.top);
+        expect(b.group.bottom).toBeLessThanOrEqual(b.bar.bottom);
+      } else {
+        expect(b.group.left).toBeGreaterThanOrEqual(b.main);
+        expect(b.group.right).toBeLessThanOrEqual(b.end.left);
+      }
+      expect(b.up).toBe(width <= 1440); // 1440: 714 + 380 + 327 px do not fit the 1392 px row
+      await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 80 } });
+    }
+    await context.close();
+  });
+
   it("save state: Saving then Saved after an edit, Changed on disk after an external rewrite", async () => {
     const file = join(dir, "states.drawio");
     writeFileSync(file, MESSY);

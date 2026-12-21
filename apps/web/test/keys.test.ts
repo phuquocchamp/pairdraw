@@ -150,6 +150,42 @@ describe('Excalidraw preset (default)', () => {
     expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
   });
 
+  it('toolbar tool group: badges, centered between the toolbar groups, clicks run the tools', async () => {
+    const info = await page.evaluate(() => {
+      const group = document.querySelector('.dg-tools')!;
+      const box = (e: Element | null) => e!.getBoundingClientRect();
+      const main = document.querySelector('.geToolbarContainer .geToolbar:not(.geToolbarEnd)');
+      const end = document.querySelector('.geToolbarEnd');
+      return {
+        badges: [...group.querySelectorAll('.dg-tool-key')].map((k) => k.textContent),
+        titles: [...group.querySelectorAll('.dg-tool')].map((b) => (b as HTMLElement).title),
+        gapLeft: box(group).left - box(main).right,
+        gapRight: box(end).left - parseFloat(getComputedStyle(end!).marginLeft) - box(group).right, // free space ends at the end group's margin
+      };
+    });
+    expect(info.badges).toEqual(['Q', 'H', '1', '2', '3', '4', '5', '6', '7', '8', '0']);
+    expect(info.titles[2]).toBe('Selection (V or 1)');
+    expect(info.titles[3]).toBe('Rectangle (R or 2)');
+    expect(info.gapLeft).toBeGreaterThan(20);
+    expect(Math.abs(info.gapLeft - info.gapRight)).toBeLessThan(2);
+
+    const pressed = () => page.evaluate(() =>
+      [...document.querySelectorAll('.dg-tool[aria-pressed="true"]')].map((b) => b.getAttribute('aria-label')!.split(',')[0]));
+    expect(await pressed()).toEqual(['Selection']);
+
+    await page.click('.dg-tool[aria-label^="Rectangle"]');
+    expect((await cells(page))[0].shape).not.toBe('ellipse');
+    expect(await tool(page)).toBe('select');
+    await page.click('.dg-tool[aria-label^="Keep tool active"]');
+    await page.click('.dg-tool[aria-label^="Ellipse"]');
+    expect(await pressed()).toEqual(['Keep tool active', 'Ellipse']);
+    await page.screenshot({ path: `${EVIDENCE}06-tool-group.png`, clip: { x: 0, y: 0, width: 1440, height: 120 } });
+    await page.keyboard.press('h'); // the key and the button stay in step
+    expect(await pressed()).toEqual(['Keep tool active', 'Hand (pan)']);
+    await page.click('.dg-tool[aria-label^="Keep tool active"]');
+    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
+  });
+
   it('Tab and Shift+Tab cycle rectangle, rhombus, ellipse', async () => {
     await page.keyboard.press('r');
     const seq: (string | null)[] = [];
@@ -326,6 +362,10 @@ describe('draw.io classic preset (?keys=classic)', () => {
     const before = (await cells(page)).length;
     await page.keyboard.press('3');
     expect((await cells(page)).length).toBe(before);
+  });
+
+  it('shows no tool group', async () => {
+    expect(await page.locator('.dg-tools').count()).toBe(0);
   });
 
   it('agent keys still dispatch events', async () => {
