@@ -1,7 +1,7 @@
 {
   "cells": 500,
   "n": 30,
-  "medianMs": 27.4,
-  "p95Ms": 37.3,
-  "maxMs": 57.1
+  "medianMs": 25.9,
+  "p95Ms": 45.3,
+  "maxMs": 75.8
 }
