@@ -79,6 +79,19 @@ describe("export_diagram", () => {
     copyFileSync(out, join(EVIDENCE, "export.pdf"));
   });
 
+  it("allPages writes one file per page, numbered in page order", async () => {
+    const { error, body } = await call({ file, format: "svg", allPages: true });
+    expect(error).toBe(false);
+    expect(body.files.map((f: any) => [f.out, f.page, f.name])).toEqual([
+      [join(dir, "ex-1.svg"), "p1", "p1"],
+      [join(dir, "ex-2.svg"), "p2", "p2"],
+    ]);
+    expect(readFileSync(join(dir, "ex-1.svg"), "utf8")).toContain("Alpha");
+    expect(readFileSync(join(dir, "ex-2.svg"), "utf8")).toContain("Second page only");
+    expect(body.files[1].bytes).toBe(readFileSync(join(dir, "ex-2.svg")).length);
+    expect((await call({ file, format: "png", allPages: true, page: "p1" })).body).toMatch(/not both/);
+  });
+
   it("rejects a relative out, a wrong extension, an unknown page and a bad scale", async () => {
     expect((await call({ file, format: "svg", out: "x.svg" })).body).toMatch(/absolute/);
     expect((await call({ file, format: "png", out: join(dir, "x.svg") })).body).toMatch(/\.png/);

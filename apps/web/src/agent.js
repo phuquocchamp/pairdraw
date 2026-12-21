@@ -165,8 +165,8 @@
       if (current < 0 || current >= n) current = n - 1;
       var r = S.reviews[current];
       var cells = cellsOf(r);
-      var what = cells.length + ' cell' + (cells.length === 1 ? '' : 's');
-      if (r.pages) what = r.pages + ' page' + (r.pages === 1 ? '' : 's') + (cells.length ? ', ' + what : '');
+      var what = r.ids.length + ' cell' + (r.ids.length === 1 ? '' : 's'); // also those on another page
+      if (r.pages) what = r.pages + ' page' + (r.pages === 1 ? '' : 's') + (r.ids.length ? ', ' + what : '');
       text.textContent = 'Agent change ' + (current + 1) + ' of ' + n + ': ' + what;
       cells.forEach(function (c) {
         var h = new mxCellHighlight(graph, '#2BD48F', 3);
@@ -177,6 +177,12 @@
     function focus(step) {
       if (!S.reviews.length) return;
       current = (current + step + S.reviews.length) % S.reviews.length;
+      // The change may be on another page: show that page first. Quiet, so the switch is no undo step.
+      var on = S.reviews[current].page;
+      if (on != null && ui.currentPage && ui.currentPage.getId() !== on) {
+        var target = (ui.pages || []).filter(function (p) { return p.getId() === on; })[0];
+        if (target) ui.selectPage(target, true);
+      }
       render();
       var cells = cellsOf(S.reviews[current]);
       graph.setSelectionCells(cells);

@@ -31,7 +31,7 @@ export interface Daemon {
   socketPath: string;
   httpPort: number;
   token: string;
-  openUrl(file: string): string; // one-time URL that sets the session cookie and opens the editor
+  openUrl(file: string, page?: string): string; // one-time URL that sets the session cookie and opens the editor (on a page id)
   agentOnline(): boolean;
   close(): Promise<void>;
 }
@@ -241,7 +241,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
       return file;
     },
   });
-  const codes = new Map<string, { file: string; exp: number }>();
+  const codes = new Map<string, { file: string; page?: string; exp: number }>();
   // Valid session cookies, kept as sha256 hashes in run/sessions.json (owner-only), so an open tab reconnects after a
   // daemon restart (plugin update, idle exit, crash) and can send the edits it made while offline.
   const sessionsFile = join(dir, "sessions.json");
@@ -274,9 +274,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     return canonFile(params?.file);
   };
 
-  function openUrl(file: unknown): string {
+  function openUrl(file: unknown, page?: string): string {
     const code = randomBytes(16).toString("hex");
-    codes.set(code, { file: canonFile(file), exp: Date.now() + OPEN_CODE_TTL_MS });
+    codes.set(code, { file: canonFile(file), page, exp: Date.now() + OPEN_CODE_TTL_MS });
     return `http://127.0.0.1:${httpPort}/open?code=${code}`;
   }
 
@@ -314,8 +314,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         }
         return res;
       }
-      case "openUrl":
-        return { url: openUrl(params?.file) };
+      case "openUrl": {
+        if (typeof params?.page !== "string") return { url: openUrl(params?.file) };
+        // A page id or a unique name, as patch_diagram takes it; the link carries the id.
+        const file = fileOf(params);
+        const spec = await serial(file, () => engine.getSpec(file));
+        const byName = spec.pages.filter((p) => p.name === params.page);
+        const hit = spec.pages.find((p) => p.id === params.page) ?? (byName.length === 1 ? byName[0] : undefined);
+        if (!hit) throw new Error(byName.length > 1 ? `page name is not unique, use the page id: ${params.page}` : `unknown page: ${params.page}`);
+        return { url: openUrl(file, hit.id) };
+      }
       case "getSpec": {
         const file = fileOf(params);
         touch(params.session, file);
@@ -358,6 +366,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         const out = exportPath(file, format, params.out);
         const scale = params.scale === undefined ? 1 : Number(params.scale);
         if (!(scale >= 1 && scale <= 4)) throw new Error("scale must be between 1 and 4");
+        if (params.allPages === true) {
+          if (typeof params.page === "string") throw new Error("give page or allPages, not both");
+          // One file per page, numbered in page order: name-1.png, name-2.png...
+          const files = await serial(file, async () => {
+            const done = [];
+            for (const [i, pg] of (await engine.getSpec(file)).pages.entries()) {
+              const data = await engine.export(file, { format, page: pg.id, scale });
+              const at = out.replace(/(\.[^./\\]+)$/, `-${i + 1}$1`);
+              await writeAtomic(at, data);
+              done.push({ out: at, page: pg.id, name: pg.name, bytes: data.length });
+            }
+            return done;
+          });
+          return { format, files };
+        }
         const page = typeof params.page === "string" ? params.page : undefined;
         const data = await serial(file, () => engine.export(file, { format, page, scale }));
         await writeAtomic(out, data);
@@ -433,7 +456,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     if (method === "openUrl") return { summary: "one-time link" };
     if (method === "diffVersions") return { summary: `version ${Number(params?.from)} to ${params?.to === undefined ? "latest" : Number(params.to)}` };
     if (method === "restoreVersion") return { summary: `restore version ${Number(params?.version)}` };
-    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
+    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"}${params?.allPages === true ? " of every page" : ""} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
     return { summary: "" };
   }
 
@@ -549,7 +572,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
     addCookie(sid);
     res.writeHead(302, {
       "set-cookie": `${cookieName()}=${sid}; HttpOnly; SameSite=Strict; Path=/`,
-      location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}`,
+      location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}${entry.page ? `&page-id=${encodeURIComponent(entry.page)}` : ""}`,
       "cache-control": "no-store",
     });
     res.end();

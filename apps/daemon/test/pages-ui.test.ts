@@ -29,7 +29,8 @@ afterAll(async () => {
 const XML = `<mxfile><diagram id="p1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`;
 const call = async (name: string, args: Record<string, unknown>) => {
   const r: any = await mcp.callTool({ name, arguments: args });
-  return { error: !!r.isError, body: JSON.parse(r.content[0].text) };
+  const t: string = r.content[0].text;
+  return { error: !!r.isError, body: t.startsWith("{") ? JSON.parse(t) : t };
 };
 const tabPages = (page: Page) =>
   page.evaluate(() => (window as any).diagentUi.pages.map((p: any) => `${p.getId()}:${p.getName()}`).join(","));
@@ -47,11 +48,16 @@ describe("edit_pages", () => {
 
     expect(await until(() => tabPages(page), (t) => t === "p1:Page-1,p2:Login flow")).toBe("p1:Page-1,p2:Login flow");
     expect(await page.locator(".geTabContainer").innerText()).toContain("Login flow");
-    expect(await page.locator(".dg-review span").nth(1).innerText()).toMatch(/^Agent change 2 of 2:/);
+    expect(await page.evaluate(() => (window as any).diagentUi.currentPage.getId())).toBe("p1"); // agent changes do not move the user
+    expect(await page.locator(".dg-review span").nth(1).innerText()).toBe("Agent change 2 of 2: 1 cell");
     await page.mouse.click(1000, 700);
     await page.keyboard.press("[");
     expect(await page.locator(".dg-review span").nth(1).innerText()).toBe("Agent change 1 of 2: 1 page");
-    expect(await page.evaluate(() => (window as any).diagentUi.currentPage.getId())).toBe("p1");
+    await page.keyboard.press("]");
+    // ] goes to the node, which is on the other page: the tab shows that page and selects it.
+    expect(await page.evaluate(() => (window as any).diagentUi.currentPage.getId())).toBe("p2");
+    expect(await page.evaluate(() => (window as any).diagentUi.editor.graph.getSelectionCells().map((c: any) => c.id))).toEqual(["n"]);
+    await page.keyboard.press("[");
     const h = (await live.engine.sync!.snapshot(file)).hash;
     expect(await until(() => tabHash(page), (x) => x === h)).toBe(h);
     expect(await until(() => readFileSync(file, "utf8"), (x) => x.includes('name="Login flow"'), 8000)).toContain('name="Login flow"');
@@ -60,6 +66,43 @@ describe("edit_pages", () => {
     await page.keyboard.press("Alt+Backspace");
     expect(await until(() => tabPages(page), (t) => t === "p1:Page-1")).toBe("p1:Page-1");
     expect(await until(() => readFileSync(file, "utf8"), (x) => !x.includes("Login flow"), 8000)).not.toContain("Login flow");
+    await context.close();
+  });
+
+  it("removing the page the tab shows moves the tab to another page, and its edits still reach the file", async () => {
+    const file = join(dir, "remove-shown.drawio");
+    writeFileSync(file, XML.replace("</mxfile>", `<diagram id="p2" name="Two"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`));
+    const { page, context } = await openTab(browser, live.daemon, file);
+    await page.evaluate(() => { const ui = (window as any).diagentUi; ui.selectPage(ui.pages[1]); });
+    expect(await page.evaluate(() => (window as any).diagentUi.currentPage.getId())).toBe("p2");
+    // A page put between two others is one page change, though the page after it moves down.
+    expect((await call("edit_pages", { file, ops: [{ op: "addPage", id: "p3", name: "Mid", after: "p1" }] })).error).toBe(false);
+    await until(() => tabPages(page), (t) => t === "p1:Page-1,p3:Mid,p2:Two");
+    expect(await page.locator(".dg-review span").nth(1).innerText()).toBe("Agent change 1 of 1: 1 page");
+    expect((await call("edit_pages", { file, ops: [{ op: "removePage", page: "p2" }, { op: "removePage", page: "p3" }] })).error).toBe(false);
+    expect(await until(() => tabPages(page), (t) => t === "p1:Page-1")).toBe("p1:Page-1");
+    expect(await page.evaluate(() => { const ui = (window as any).diagentUi; return ui.pages.indexOf(ui.currentPage); })).toBe(0);
+    await page.evaluate(() => {
+      const g = (window as any).diagentUi.editor.graph;
+      g.insertVertex(g.getDefaultParent(), "mine", "Mine", 10, 10, 80, 40);
+    });
+    expect(await until(() => readFileSync(file, "utf8"), (x) => x.includes('id="mine"'), 8000)).toContain('id="mine"');
+    expect(readFileSync(file, "utf8")).not.toContain('name="Two"');
+    await context.close();
+  });
+
+  it("open_in_editor with a page opens the editor on that page", async () => {
+    const file = join(dir, "open-page.drawio");
+    writeFileSync(file, XML.replace("</mxfile>", `<diagram id="p2" name="Two"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`));
+    const r = await call("open_in_editor", { file, page: "Two" });
+    expect(r.error).toBe(false);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(r.body.url);
+    await page.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
+    expect(await page.evaluate(() => (window as any).diagentUi.currentPage.getId())).toBe("p2");
+    const bad = await call("open_in_editor", { file, page: "nope" });
+    expect(bad).toEqual({ error: true, body: expect.stringMatching(/unknown page: nope/) });
     await context.close();
   });
 

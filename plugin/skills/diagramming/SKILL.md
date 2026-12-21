@@ -42,6 +42,7 @@ A file can hold several pages (the tabs at the bottom of the editor). `get_diagr
 - `edit_pages` adds, renames, removes, duplicates and reorders pages: ops `addPage`, `renamePage`, `removePage`, `duplicatePage`, `movePage`. All ops of one call apply or none do. It returns every page in order with its id.
 - Then pass the page id (or its name, when unique) as `page` to `patch_diagram`, `screenshot` and `export_diagram`. Without `page` they work on the first page.
 - `get_selection` returns the page the user is looking at: use it when they say "this page".
+- `open_in_editor` takes `page` to open the link on that page; `export_diagram` with `allPages: true` writes one file per page.
 - One view per page: for example a C4 context, container and component view, or one page per sequence. Ask before removing a page you did not create.
 
 ## Layout and pins
@@ -51,7 +52,7 @@ Choose the `layout` algorithm per kind, protect hand-placed cells with `pin`, an
 ## History and export
 
 - Every change to the file is kept as a version. `list_versions` shows them with their author (agent, tab = the user, external, restore); `diff_versions` says what changed between two of them by cell id; `restore_version` puts one back (as a new version). Ask the user before restoring over their edits.
-- `export_diagram` writes one page to SVG (editable, the diagram is embedded), PNG or PDF next to the file or at an absolute `out` path.
+- `export_diagram` writes one page (or with `allPages: true` every page, one numbered file each) to SVG (editable, the diagram is embedded), PNG or PDF next to the file or at an absolute `out` path.
 
 ## Rules
 

@@ -38275,12 +38275,13 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
   server2.registerTool(
     "export_diagram",
     {
-      description: "Export one page of a diagram to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
+      description: "Export one page of a diagram, or with allPages every page, to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
       inputSchema: {
         file: File2,
         format: external_exports.enum(["svg", "png", "pdf"]),
         out: external_exports.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
         page: external_exports.string().optional().describe("page id or unique page name from get_diagram; default: the first page"),
+        allPages: external_exports.boolean().optional().describe("one file per page, numbered in page order (name-1.png, name-2.png...); not with page"),
         scale: external_exports.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1")
       }
     },
@@ -38352,9 +38353,9 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
     "open_in_editor",
     {
       description: "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
-      inputSchema: { file: EditorFile }
+      inputSchema: { file: EditorFile, page: external_exports.string().optional().describe("page id or unique page name to show first; default: the first page") }
     },
-    async ({ file: file2 }) => text(await call("openUrl", { file: file2 }))
+    async ({ file: file2, page }) => text(await call("openUrl", page === void 0 ? { file: file2 } : { file: file2, page }))
   );
   return server2;
 }
@@ -43260,9 +43261,9 @@ async function startDaemon(opts) {
   const fileOf = (params) => {
     return canonFile(params?.file);
   };
-  function openUrl(file2) {
+  function openUrl(file2, page) {
     const code = randomBytes3(16).toString("hex");
-    codes.set(code, { file: canonFile(file2), exp: Date.now() + OPEN_CODE_TTL_MS });
+    codes.set(code, { file: canonFile(file2), page, exp: Date.now() + OPEN_CODE_TTL_MS });
     return `http://127.0.0.1:${httpPort}/open?code=${code}`;
   }
   async function dispatch(method, params) {
@@ -43303,8 +43304,15 @@ async function startDaemon(opts) {
         }
         return res;
       }
-      case "openUrl":
-        return { url: openUrl(params?.file) };
+      case "openUrl": {
+        if (typeof params?.page !== "string") return { url: openUrl(params?.file) };
+        const file2 = fileOf(params);
+        const spec = await serial(file2, () => engine.getSpec(file2));
+        const byName = spec.pages.filter((p) => p.name === params.page);
+        const hit = spec.pages.find((p) => p.id === params.page) ?? (byName.length === 1 ? byName[0] : void 0);
+        if (!hit) throw new Error(byName.length > 1 ? `page name is not unique, use the page id: ${params.page}` : `unknown page: ${params.page}`);
+        return { url: openUrl(file2, hit.id) };
+      }
       case "getSpec": {
         const file2 = fileOf(params);
         touch(params.session, file2);
@@ -43346,6 +43354,20 @@ async function startDaemon(opts) {
         const out = exportPath(file2, format, params.out);
         const scale = params.scale === void 0 ? 1 : Number(params.scale);
         if (!(scale >= 1 && scale <= 4)) throw new Error("scale must be between 1 and 4");
+        if (params.allPages === true) {
+          if (typeof params.page === "string") throw new Error("give page or allPages, not both");
+          const files = await serial(file2, async () => {
+            const done = [];
+            for (const [i, pg] of (await engine.getSpec(file2)).pages.entries()) {
+              const data2 = await engine.export(file2, { format, page: pg.id, scale });
+              const at = out.replace(/(\.[^./\\]+)$/, `-${i + 1}$1`);
+              await writeAtomic(at, data2);
+              done.push({ out: at, page: pg.id, name: pg.name, bytes: data2.length });
+            }
+            return done;
+          });
+          return { format, files };
+        }
         const page = typeof params.page === "string" ? params.page : void 0;
         const data = await serial(file2, () => engine.export(file2, { format, page, scale }));
         await writeAtomic(out, data);
@@ -43428,7 +43450,7 @@ async function startDaemon(opts) {
     if (method === "openUrl") return { summary: "one-time link" };
     if (method === "diffVersions") return { summary: `version ${Number(params?.from)} to ${params?.to === void 0 ? "latest" : Number(params.to)}` };
     if (method === "restoreVersion") return { summary: `restore version ${Number(params?.version)}` };
-    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
+    if (method === "export") return { summary: `${typeof params?.format === "string" ? params.format : "?"}${params?.allPages === true ? " of every page" : ""} to ${typeof params?.out === "string" ? basename(params.out) : "next to the file"}` };
     return { summary: "" };
   }
   async function handle(msg) {
@@ -43539,7 +43561,7 @@ async function startDaemon(opts) {
     addCookie(sid);
     res.writeHead(302, {
       "set-cookie": `${cookieName()}=${sid}; HttpOnly; SameSite=Strict; Path=/`,
-      location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}`,
+      location: `/index.html?${EDITOR_QUERY}&file=${encodeURIComponent(entry.file)}${entry.page ? `&page-id=${encodeURIComponent(entry.page)}` : ""}`,
       "cache-control": "no-store"
     });
     res.end();

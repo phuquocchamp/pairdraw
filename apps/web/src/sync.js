@@ -15,7 +15,7 @@
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
     requests: [], // canvas requests for the agent, oldest first
-    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, pages, at}, oldest first (agent.js)
+    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, page, pages, at}, oldest first (agent.js)
     activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
     diagrams: { open: [], recent: [], templates: [] }, // files open in any tab, files with a history, New templates (sidebar.js)
     agent: { online: false, applying: false },
@@ -90,22 +90,27 @@
       post({ t: 'change', id: id, diff: diff });
     }
 
-    // Ids an agent diff inserts or updates, for the review highlight.
+    // Ids an agent diff inserts or updates, and the first page they are on, for the review highlight.
     function touched(diff) {
-      var ids = [], u = diff[EditorUi.DIFF_UPDATE] || {};
+      var ids = [], page = null, u = diff[EditorUi.DIFF_UPDATE] || {};
       Object.keys(u).forEach(function (pid) {
-        var c = (u[pid] && u[pid].cells) || {};
+        var c = (u[pid] && u[pid].cells) || {}, n = ids.length;
         (c[EditorUi.DIFF_INSERT] || []).forEach(function (x) { if (x && x.id) ids.push(x.id); });
         Object.keys(c[EditorUi.DIFF_UPDATE] || {}).forEach(function (id) { ids.push(id); });
+        if (page == null && ids.length > n) page = pid;
       });
-      return ids;
+      return { ids: ids, page: page };
     }
 
-    // Pages an agent diff adds, removes, renames or moves (edit_pages), for the review bar.
+    // Pages an agent diff adds, removes or renames (edit_pages), for the review bar. An insert or a move also marks
+    // the pages after it as moved, so a move counts once and only when nothing else changed.
     function pageChanges(diff) {
-      var n = (diff[EditorUi.DIFF_INSERT] || []).length + (diff[EditorUi.DIFF_REMOVE] || []).length, u = diff[EditorUi.DIFF_UPDATE] || {};
-      Object.keys(u).forEach(function (pid) { if (u[pid] && (u[pid].name != null || u[pid].previous != null)) n++; });
-      return n;
+      var n = (diff[EditorUi.DIFF_INSERT] || []).length + (diff[EditorUi.DIFF_REMOVE] || []).length, u = diff[EditorUi.DIFF_UPDATE] || {}, moved = false;
+      Object.keys(u).forEach(function (pid) {
+        if (u[pid] && u[pid].name != null) n++;
+        if (u[pid] && u[pid].previous != null) moved = true;
+      });
+      return n === 0 && moved ? 1 : n;
     }
 
     function patch(diff, undoable) {
@@ -115,7 +120,8 @@
         ui.getCurrentFile().patch([diff], null, undoable);
         if (undoable && um.indexOfNextAdd > before) {
           // An agent patch: kept for review until the user accepts or rejects it (agent.js).
-          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: touched(diff), pages: pageChanges(diff), at: Date.now() });
+          var t = touched(diff);
+          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: t.ids, page: t.page, pages: pageChanges(diff), at: Date.now() });
           S.emit('reviews', S.reviews);
         }
         S.stats.applied++;

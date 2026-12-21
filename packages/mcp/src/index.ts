@@ -77,12 +77,13 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     "export_diagram",
     {
       description:
-        "Export one page of a diagram to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
+        "Export one page of a diagram, or with allPages every page, to an SVG (editable: the drawio file is embedded), PNG or PDF file on disk. Returns the written path and its size; the file content is not returned.",
       inputSchema: {
         file: File,
         format: z.enum(["svg", "png", "pdf"]),
         out: z.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
         page: z.string().optional().describe("page id or unique page name from get_diagram; default: the first page"),
+        allPages: z.boolean().optional().describe("one file per page, numbered in page order (name-1.png, name-2.png...); not with page"),
         scale: z.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1"),
       },
     },
@@ -161,9 +162,9 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     {
       description:
         "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
-      inputSchema: { file: EditorFile },
+      inputSchema: { file: EditorFile, page: z.string().optional().describe("page id or unique page name to show first; default: the first page") },
     },
-    async ({ file }) => text(await call("openUrl", { file })),
+    async ({ file, page }) => text(await call("openUrl", page === undefined ? { file } : { file, page })),
   );
   return server;
 }

@@ -217,9 +217,9 @@ diagent doctor               # checks Node, Chrome, draw.io download, daemon
 | `get_requests` | Requests the user typed on the canvas (Cmd/Ctrl+K), with the selected cells |
 | `add_note`, `clear_notes` | Notes in the editor header; a note can answer a request |
 | `search_shapes` | draw.io's own shape index (AWS, Azure, GCP, Kubernetes...), offline, with styles ready for `addNode` |
-| `export_diagram` | SVG (diagram embedded), PNG or PDF on disk |
+| `export_diagram` | SVG (diagram embedded), PNG or PDF on disk; one page or every page |
 | `list_versions`, `diff_versions`, `restore_version` | Every change is a version in `~/.diagent/history/`, diffed by cell id |
-| `open_in_editor` | One-time link to the live editor tab |
+| `open_in_editor` | One-time link to the live editor tab, optionally on a given page |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
