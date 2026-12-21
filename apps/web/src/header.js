@@ -100,6 +100,27 @@
       tbFirst.parentNode.removeChild(tbFirst);
     }
 
+    // With the Excalidraw tool group, drawio's other buttons repeat the Shapes panel, the Format panel, the
+    // menus or a tool (Freehand is Draw, Delete is Eraser): keep only undo and redo. The classic preset has
+    // no tool group, so it keeps them. Fullscreen (hide both panels) stays in the View menu.
+    if (urlParams['keys'] !== 'classic') {
+      var DUP_ACTIONS = ['delete', 'toFront', 'toBack', 'fillColor', 'strokeColor', 'shadow', 'insertFreehand'];
+      var DUP_IMAGES = [Editor.plusImage, Editor.shapesImage, Editor.tableImage, Editor.layoutImage];
+      var tb = ui.toolbar.container;
+      Array.prototype.slice.call(tb.children).forEach(function (b) {
+        var bg = b.style.backgroundImage || '';
+        if (DUP_ACTIONS.indexOf(b.omniboxAction) >= 0 || b === ui.toolbar.edgeShapeMenu || b === ui.toolbar.edgeStyleMenu ||
+            DUP_IMAGES.some(function (img) { return bg.indexOf(img) >= 0; })) tb.removeChild(b);
+      });
+      // separators left at an end or next to another separator
+      Array.prototype.slice.call(tb.children).forEach(function (b) {
+        var prev = b.previousElementSibling;
+        if (b.className === 'geSeparator' && (!prev || prev.className === 'geSeparator' || !b.nextElementSibling)) tb.removeChild(b);
+      });
+      if (tb.lastElementChild && tb.lastElementChild.className === 'geSeparator') tb.removeChild(tb.lastElementChild);
+      if (ui.fullscreenElement && ui.fullscreenElement.parentNode) ui.fullscreenElement.parentNode.removeChild(ui.fullscreenElement);
+    }
+
     // The header stays collapsed (the rail and the tab title already name the file): drop drawio's collapse chevron.
     // Also forced on setCompactMode, as drawio expands from a stored setting and on leaving fullscreen.
     var endGroup = ui.toolbarContainer.querySelector('.geToolbarEnd');

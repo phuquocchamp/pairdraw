@@ -71,12 +71,15 @@ describe("header: file name, save state, notes badge", () => {
     const { page, context } = await openTab(browser, live.l!.daemon, file);
     const right = page.locator(".dg-right");
     expect(await right.evaluate((e) => e.parentElement!.classList.contains("geToolbarEnd"))).toBe(true);
-    expect(await right.evaluate((e) => e.nextElementSibling?.classList.contains("geButton"))).toBe(true); // before fullscreen
+    expect(await right.evaluate((e) => e.nextElementSibling?.classList.contains("geButton"))).toBe(true); // before format
     expect(await page.locator(".dg-pill").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
     expect(await page.locator(".dg-notes").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
 
-    // only fullscreen and format remain in the end group
-    expect(await page.locator(".geToolbarEnd > a.geButton").count()).toBe(2);
+    // only format remains in the end group (fullscreen is in the View menu)
+    expect(await page.locator(".geToolbarEnd > a.geButton").count()).toBe(1);
+    // drawio's main buttons: only undo and redo, the tool group and the panels hold the rest
+    expect(await page.evaluate(() => [...document.querySelectorAll(".geToolbarContainer .geToolbar:not(.geToolbarEnd) > *")]
+      .map((e: any) => e.omniboxAction ?? e.className))).toEqual(["undo", "redo"]);
     expect(await page.locator(".dg-save").evaluate((e) => e.parentElement!.classList.contains("dg-right"))).toBe(true);
     // collapsed on open, and drawio's own expand (stored setting, leaving fullscreen) is overridden
     await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
@@ -114,7 +117,7 @@ describe("header: file name, save state, notes badge", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(300);
       const b = await layout();
-      expect(b.end.right).toBeLessThanOrEqual(b.row.right + 0.5); // fullscreen and format stay on screen
+      expect(b.end.right).toBeLessThanOrEqual(b.row.right + 0.5); // format stays on screen
       expect(b.row.right - b.end.right).toBeLessThan(12); // and at the right edge
       if (b.up) {
         expect(b.group.left).toBeGreaterThan(b.menus);
@@ -124,7 +127,7 @@ describe("header: file name, save state, notes badge", () => {
         expect(b.group.left).toBeGreaterThanOrEqual(b.main);
         expect(b.group.right).toBeLessThanOrEqual(b.end.left);
       }
-      expect(b.up).toBe(width < 1440); // with zoom at the canvas corner, 1440 fits; 1280 (1232 px row) does not
+      expect(b.up).toBe(false); // with only undo and redo left of it, the group fits the 1232 px row at 1280
       await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 80 } });
     }
     await context.close();
