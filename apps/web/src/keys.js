@@ -87,7 +87,11 @@
     }
 
     var inserters = {
-      rectangle: insertAction('insertRectangle'),
+      // rounded corners, as Excalidraw draws its rectangles
+      rectangle: function (evt) {
+        actions.get('insertRectangle').funct(evt);
+        graph.setCellStyles('rounded', '1', graph.getSelectionCells());
+      },
       rhombus: insertAction('insertRhombus'),
       ellipse: insertAction('insertEllipse'),
       arrow: insertAction('insertEdge'),
@@ -188,6 +192,7 @@
       if (drag.shape == null) {
         drag.shape = EDGES[drag.tool] ? new mxPolyline([], '#0b57d0', 1) : new (PREVIEW[drag.tool] || mxRectangleShape)(new mxRectangle(), null, '#0b57d0', 1);
         drag.shape.isDashed = true;
+        drag.shape.isRounded = drag.tool === 'rectangle';
         drag.shape.pointerEvents = false;
         drag.shape.init(graph.view.getOverlayPane());
       }
@@ -353,7 +358,7 @@
     ['diagentToolHand', 'hand', 'Hand (pan)', 'H', null, 'M7 10V5.5a1.2 1.2 0 0 1 2.4 0V9 M9.4 9V4.5a1.2 1.2 0 0 1 2.4 0V9 M11.8 9V5.5a1.2 1.2 0 0 1 2.4 0V11c0 3-2 6-5 6-2.2 0-3.4-1.2-4.4-3L3.6 11.2a1.2 1.2 0 0 1 2-1.2L7 11.5'],
     null,
     ['diagentToolSelect', 'select', 'Selection', 'V', '1', 'M5 3l10 6.5-4.3 1.1 2.6 4.8-1.8 1-2.6-4.8L5 15z'],
-    ['diagentToolRectangle', 'rectangle', 'Rectangle', 'R', '2', 'M3.5 5h13v10h-13z'],
+    ['diagentToolRectangle', 'rectangle', 'Rectangle', 'R', '2', 'M6 5h8a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 6 5z'],
     ['diagentToolRhombus', 'rhombus', 'Diamond', 'D', '3', 'M10 3l7 7-7 7-7-7z'],
     ['diagentToolEllipse', 'ellipse', 'Ellipse', 'O', '4', 'M10 4.5c3.9 0 7 2.5 7 5.5s-3.1 5.5-7 5.5S3 13 3 10s3.1-5.5 7-5.5z'],
     ['diagentToolArrow', 'arrow', 'Arrow', 'A', '5', 'M3.5 16.5L16 4 M9.5 4H16v6.5'],
@@ -368,6 +373,10 @@
     '.dg-tools-wrap { display: flex; justify-content: center; flex: 1 1 auto; min-width: max-content; }',
     '.dg-tools-wrap.dg-tools-up { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }',
     '.dg-tools-up .dg-tool { height: 26px; }',
+    // floating on the canvas, top center. The canvas reaches under the splitter column before its cell (negative
+    // margin), so the group spans both to be centered on what the person sees.
+    '.dg-tools-wrap.dg-tools-float { grid-column: 2 / 4; grid-row: 3; align-self: start; justify-self: center; flex: none; margin-top: 10px; z-index: 2; }',
+    '.dg-tools-float .dg-tools { padding: 4px; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 9px; background: light-dark(var(--card-color), var(--dark-card-color)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }',
     '.dg-tools { display: flex; align-items: center; gap: 2px; }',
     '.dg-tool { position: relative; width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: transparent; color: light-dark(var(--text-color), var(--dark-text-color)); cursor: pointer; }',
     '.dg-tool:hover { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
@@ -453,6 +462,14 @@
       return main.offsetWidth + group.offsetWidth + endWidth <= free;
     }
     function place() {
+      // header.js floats the group on the canvas when the toolbar row has nothing else (tab editor)
+      if (ui.diagentToolsFloat) {
+        wrap.classList.remove('dg-tools-up');
+        wrap.classList.add('dg-tools-float');
+        var editor = ui.diagramContainer.parentNode;
+        if (wrap.parentNode !== editor) editor.appendChild(wrap);
+        return;
+      }
       var main = ui.toolbarContainer.querySelector('.geToolbar:not(.geToolbarEnd)');
       if (!main) return;
       main.style.flexGrow = '0'; // measured at its content width
@@ -468,6 +485,7 @@
       }
     }
     place();
+    ui.diagentPlaceTools = place;
     new MutationObserver(place).observe(ui.toolbarContainer, { childList: true });
     // the window and the end group (save state, agent pill) change width
     var resize = new ResizeObserver(place);

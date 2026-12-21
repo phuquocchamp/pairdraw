@@ -104,40 +104,43 @@ describe("header: file name, save state, notes badge", () => {
     await context.close();
   });
 
-  it("tool group: centered in the toolbar row when it fits, else in the menubar row, never overflowing", async () => {
+  it("tool group: floats on the canvas, top center, the toolbar row is gone, and its tools draw", async () => {
     const file = join(dir, "tools.drawio");
     writeFileSync(file, MESSY);
     const { page, context } = await openTab(browser, live.l!.daemon, file);
     const layout = () => page.evaluate(() => {
       const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-      const group = r(".dg-tools");
       return {
-        up: document.querySelector(".geMenubarContainer")!.contains(document.querySelector(".dg-tools")),
-        main: r(".geToolbarContainer .geToolbar:not(.geToolbarEnd)").right, group,
-        end: r(".geToolbarEnd"), row: r(".geToolbarContainer"), bar: r(".geMenubarContainer"),
-        menus: Math.max(...[...document.querySelectorAll(".geMenubar > *")].map((e) => e.getBoundingClientRect().right)),
+        floating: document.querySelector(".dg-tools-wrap")!.parentElement!.classList.contains("geEditor"),
+        group: r(".dg-tools"), canvas: r(".geDiagramContainer"), row: r(".geToolbarContainer"),
+        end: r(".geToolbarEnd"), bar: r(".geMenubarContainer"),
       };
     });
     for (const width of [1920, 1440, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(300);
       const b = await layout();
+      expect(b.floating).toBe(true);
+      expect(b.row.height).toBe(0); // no toolbar row
+      expect(b.canvas.top).toBeLessThanOrEqual(b.bar.bottom + 1); // the canvas starts right under the menubar
+      expect(b.group.top - b.canvas.top).toBeGreaterThanOrEqual(8); // on the canvas, near its top
+      expect(b.group.top - b.canvas.top).toBeLessThan(20);
+      expect(Math.abs((b.group.left + b.group.right) / 2 - (b.canvas.left + b.canvas.right) / 2)).toBeLessThan(4); // centered
       expect(b.end.right).toBeLessThanOrEqual(b.bar.right + 0.5); // format stays on screen, in the menubar row
-      expect(b.bar.right - b.end.right).toBeLessThan(12); // and at its right edge
-      expect(b.end.top).toBeGreaterThanOrEqual(b.bar.top);
-      expect(b.end.bottom).toBeLessThanOrEqual(b.bar.bottom + 0.5);
-      if (b.up) {
-        expect(b.group.left).toBeGreaterThan(b.menus);
-        expect(b.group.top).toBeGreaterThanOrEqual(b.bar.top);
-        expect(b.group.bottom).toBeLessThanOrEqual(b.bar.bottom);
-      } else {
-        expect(b.group.left).toBeGreaterThanOrEqual(b.main);
-        expect(b.group.right).toBeLessThanOrEqual(b.row.right);
-        expect(Math.abs((b.group.left + b.group.right) / 2 - (b.row.left + b.row.right) / 2)).toBeLessThan(4); // centered
-      }
-      expect(b.up).toBe(false); // the toolbar row holds only the group, which fits the 1232 px row at 1280
-      await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 80 } });
+      expect(b.bar.right - b.end.right).toBeLessThan(12);
+      await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 120 } });
     }
+    // a click on the floating Rectangle button, then a drag on the canvas, draws a rectangle there
+    const before = await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
+    await page.locator('.dg-tool[aria-label^="Rectangle"]').click();
+    const c = await page.locator(".geDiagramContainer").boundingBox();
+    const x = c!.x + c!.width / 2, y = c!.y + c!.height / 2 + 120;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 160, y + 80, { steps: 6 });
+    await page.mouse.up();
+    const after = await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
+    expect(after).toBe(before + 1);
     await context.close();
   });
 

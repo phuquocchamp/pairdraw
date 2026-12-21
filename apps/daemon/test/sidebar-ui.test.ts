@@ -40,7 +40,7 @@ describe("workspace rail", () => {
     expect(await page.locator(".dg-rail-logo").getAttribute("href")).toBe("/about.html");
     expect(await page.locator(".geAppIcon").isVisible()).toBe(false);
     expect((await rect(page, ".geMenubarContainer")).x).toBe(48);
-    expect((await rect(page, ".geToolbarContainer")).x).toBe(48);
+    expect((await rect(page, ".geToolbarContainer")).h).toBe(0); // the tool group floats on the canvas
     expect((await rect(page, ".geEditor > .geSidebarContainer:not(.geFormatContainer)")).x).toBe(48);
     const fmt = await rect(page, ".geEditor > .geFormatContainer");
     expect(fmt.x + fmt.w).toBe(1440);

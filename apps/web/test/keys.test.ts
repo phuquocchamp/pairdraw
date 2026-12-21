@@ -35,6 +35,7 @@ describe('Excalidraw preset (default)', () => {
       const [c] = await selection(page);
       expect(c.shape).not.toBe('rhombus');
       expect(c.shape).not.toBe('ellipse');
+      expect(c.style).toContain('rounded=1'); // rounded corners, as in Excalidraw
       expect(c.edge).toBe(false);
       expect(await cells(page)).toHaveLength(1);
       expect(await tool(page)).toBe('select');
