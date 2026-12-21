@@ -1,7 +1,7 @@
 // Header of the tab editor (appended to PreConfig.js after sync.js; runtime only, vendor/drawio is untouched).
 //   Title spot: real file name (full path on hover), hidden: the header stays collapsed and drawio's ^ is removed.
-//   Right of the toolbar row, before drawio's fullscreen/format buttons: save state, agent status pill and the agent
-//   notes badge with its panel.
+//   Right of the menubar row, before drawio's format button: save state, agent status pill and the agent notes badge
+//   with its panel.
 // Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
 // Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
 (function () {
@@ -19,6 +19,8 @@
     '.dg-save[data-state="saving"] .dg-dot { background: light-dark(#c98a00, #e0a526); }',
     '.dg-save[data-state="changed-on-disk"] .dg-dot { background: light-dark(#0b57d0, #52a5f6); }',
     '.dg-save[data-state="offline"] .dg-dot { background: transparent; border: 1.5px solid light-dark(#d13438, #f1707b); }',
+    '.geMenubarContainer { position: relative; }',
+    '.geMenubarContainer > .geToolbarEnd { position: absolute; right: 4px; top: 0; bottom: 0; margin: 0; display: flex; align-items: center; }',
     '.dg-right { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-size: 12px; white-space: nowrap; }',
     '.dg-pill, .dg-notes { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 4px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; }',
     '.dg-pill .dg-dot { background: #9aa0a6; }',
@@ -156,10 +158,13 @@
     right.appendChild(saveEl);
     right.appendChild(pill);
     right.appendChild(badge);
-    // drawio adds its end group (fullscreen, format) to the toolbar and may rebuild the toolbar
+    // drawio adds its end group (format) to the toolbar and may rebuild the toolbar: the end group, with our state
+    // in front of it, moves to the right of the menubar row, so the toolbar row holds only the tool group.
     function place() {
-      var end = ui.toolbarContainer.querySelector('.geToolbarEnd');
-      if (end && right.parentNode !== end) end.insertBefore(right, end.firstChild);
+      var end = ui.toolbarContainer.querySelector('.geToolbarEnd') || ui.menubarContainer.querySelector('.geToolbarEnd');
+      if (!end) return;
+      if (right.parentNode !== end) end.insertBefore(right, end.firstChild);
+      if (end.parentNode !== ui.menubarContainer) ui.menubarContainer.appendChild(end);
     }
     place();
     new MutationObserver(place).observe(ui.toolbarContainer, { childList: true, subtree: true });

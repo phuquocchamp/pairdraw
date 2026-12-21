@@ -65,21 +65,26 @@ describe("header: file name, save state, notes badge", () => {
     await dark.context.close();
   });
 
-  it("puts the save state, the agent pill and the notes badge in the toolbar row, and the header stays collapsed with no chevron", async () => {
+  it("puts the save state, the agent pill and the notes badge in the menubar row, and the header stays collapsed with no chevron", async () => {
     const file = join(dir, "collapse.drawio");
     writeFileSync(file, MESSY);
     const { page, context } = await openTab(browser, live.l!.daemon, file);
     const right = page.locator(".dg-right");
     expect(await right.evaluate((e) => e.parentElement!.classList.contains("geToolbarEnd"))).toBe(true);
+    expect(await right.evaluate((e) => e.parentElement!.parentElement!.classList.contains("geMenubarContainer"))).toBe(true);
     expect(await right.evaluate((e) => e.nextElementSibling?.classList.contains("geButton"))).toBe(true); // before format
     expect(await page.locator(".dg-pill").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
     expect(await page.locator(".dg-notes").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
 
     // only format remains in the end group (fullscreen is in the View menu)
     expect(await page.locator(".geToolbarEnd > a.geButton").count()).toBe(1);
-    // drawio's main buttons: only undo and redo, the tool group and the panels hold the rest
-    expect(await page.evaluate(() => [...document.querySelectorAll(".geToolbarContainer .geToolbar:not(.geToolbarEnd) > *")]
-      .map((e: any) => e.omniboxAction ?? e.className))).toEqual(["undo", "redo"]);
+    // none of drawio's main buttons stay: undo and redo lead the tool group, the panels and menus hold the rest
+    expect(await page.locator(".geToolbarContainer .geToolbar:not(.geToolbarEnd) > *").count()).toBe(0);
+    expect(await page.evaluate(() => [...document.querySelectorAll(".dg-tools > a.geButton")].map((e: any) => e.omniboxAction)))
+      .toEqual(["undo", "redo"]);
+    // the save state and the tool group share no row
+    const [save, tools] = [await page.locator(".dg-save").boundingBox(), await page.locator(".dg-tools").boundingBox()];
+    expect(save!.y + save!.height).toBeLessThanOrEqual(tools!.y);
     expect(await page.locator(".dg-save").evaluate((e) => e.parentElement!.classList.contains("dg-right"))).toBe(true);
     // collapsed on open, and drawio's own expand (stored setting, leaving fullscreen) is overridden
     await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
@@ -117,17 +122,20 @@ describe("header: file name, save state, notes badge", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(300);
       const b = await layout();
-      expect(b.end.right).toBeLessThanOrEqual(b.row.right + 0.5); // format stays on screen
-      expect(b.row.right - b.end.right).toBeLessThan(12); // and at the right edge
+      expect(b.end.right).toBeLessThanOrEqual(b.bar.right + 0.5); // format stays on screen, in the menubar row
+      expect(b.bar.right - b.end.right).toBeLessThan(12); // and at its right edge
+      expect(b.end.top).toBeGreaterThanOrEqual(b.bar.top);
+      expect(b.end.bottom).toBeLessThanOrEqual(b.bar.bottom + 0.5);
       if (b.up) {
         expect(b.group.left).toBeGreaterThan(b.menus);
         expect(b.group.top).toBeGreaterThanOrEqual(b.bar.top);
         expect(b.group.bottom).toBeLessThanOrEqual(b.bar.bottom);
       } else {
         expect(b.group.left).toBeGreaterThanOrEqual(b.main);
-        expect(b.group.right).toBeLessThanOrEqual(b.end.left);
+        expect(b.group.right).toBeLessThanOrEqual(b.row.right);
+        expect(Math.abs((b.group.left + b.group.right) / 2 - (b.row.left + b.row.right) / 2)).toBeLessThan(4); // centered
       }
-      expect(b.up).toBe(false); // with only undo and redo left of it, the group fits the 1232 px row at 1280
+      expect(b.up).toBe(false); // the toolbar row holds only the group, which fits the 1232 px row at 1280
       await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 80 } });
     }
     await context.close();

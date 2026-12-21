@@ -418,6 +418,22 @@
       buttons[t[1]] = b;
     });
 
+    // drawio's undo and redo lead the group (they keep their own enabled state and tooltips)
+    var undo = Array.prototype.slice.call(ui.toolbar.container.children).filter(function (e) {
+      return e.omniboxAction === 'undo' || e.omniboxAction === 'redo';
+    });
+    if (undo.length > 0) {
+      var undoSep = document.createElement('div');
+      undoSep.className = 'geSeparator';
+      group.insertBefore(undoSep, group.firstChild);
+      undo.reverse().forEach(function (e) { group.insertBefore(e, group.firstChild); });
+      // separators left at the start or next to another separator
+      Array.prototype.slice.call(ui.toolbar.container.children).forEach(function (e) {
+        var prev = e.previousElementSibling;
+        if (e.className === 'geSeparator' && (!prev || prev.className === 'geSeparator')) e.parentNode.removeChild(e);
+      });
+    }
+
     function render() {
       Object.keys(buttons).forEach(function (name) {
         var on = name === 'lock' ? ui.diagentToolLock : ui.diagentTool === name;
