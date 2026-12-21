@@ -4,7 +4,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import type { DiagramSpec, Patch, PatchResult } from "@diagent/spec";
+import type { DiagramSpec, Patch, PatchResult } from "@pairdraw/spec";
 import { startDaemon, type Daemon } from "../src/daemon.ts";
 import { FakeEngine, type EngineApi } from "../src/engine-api.ts";
 import { tempHome } from "./helpers.ts";
@@ -74,7 +74,7 @@ describe("stale lock recovery", () => {
   it("restarts after kill -9 of the daemon process", async () => {
     const home = tempHome();
     const main = join(import.meta.dirname, "../src/main.ts");
-    const env = { ...process.env, DIAGENT_HOME: home, DIAGENT_FAKE_ENGINE: "1", DIAGENT_PORT: "0" };
+    const env = { ...process.env, PAIRDRAW_HOME: home, PAIRDRAW_FAKE_ENGINE: "1", PAIRDRAW_PORT: "0" };
     const launch = () => spawn(process.execPath, [main], { env, stdio: "ignore" });
     const waitSock = async () => {
       for (let i = 0; i < 200; i++) {
@@ -133,7 +133,7 @@ describe("simultaneous start on a stale lock", () => {
     await new Promise((r) => dead.once("exit", r));
     writeFileSync(join(home, "run", "daemon.lock"), String(dead.pid));
     const main = join(import.meta.dirname, "../src/main.ts");
-    const env = { ...process.env, DIAGENT_HOME: home, DIAGENT_FAKE_ENGINE: "1", DIAGENT_PORT: "0" };
+    const env = { ...process.env, PAIRDRAW_HOME: home, PAIRDRAW_FAKE_ENGINE: "1", PAIRDRAW_PORT: "0" };
     const kids = Array.from({ length: 6 }, () => spawn(process.execPath, [main], { env, stdio: "ignore" }));
     const alive = () => kids.filter((k) => k.exitCode === null && k.signalCode === null);
     try {

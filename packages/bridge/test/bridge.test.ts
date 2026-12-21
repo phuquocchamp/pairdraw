@@ -2,15 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LayoutAlgorithm } from "@diagent/spec";
+import { LayoutAlgorithm } from "@pairdraw/spec";
 import { Engine } from "../../../apps/daemon/src/engine.ts";
 
 let engine: Engine;
 let n = 0;
-const dir = mkdtempSync(join(tmpdir(), "diagent-bridge-"));
+const dir = mkdtempSync(join(tmpdir(), "pairdraw-bridge-"));
 const newFile = () => join(dir, `d${n++}.drawio`);
 const nodes = async (f: string) => (await engine.getSpec(f)).pages[0].nodes;
-const depth = (f: string) => engine.evaluate<number>(f, "diagent.undoDepth()");
+const depth = (f: string) => engine.evaluate<number>(f, "pairdraw.undoDepth()");
 
 beforeAll(async () => {
   engine = new Engine({ port: 0 });
@@ -60,7 +60,7 @@ describe("bridge in real drawio", () => {
       { op: "addEdge", id: "e", source: "a", target: "b" }, { op: "layout", algorithm: "verticalflow" },
     ] });
     expect(await depth(file)).toBe(before + 1);
-    await engine.evaluate(file, "diagent.undo()");
+    await engine.evaluate(file, "pairdraw.undo()");
     expect((await nodes(file)).length).toBe(0);
   });
 
@@ -180,7 +180,7 @@ describe("bridge in real drawio", () => {
 
   it("edge points: set on addEdge, replaced and cleared by update, rejected on a vertex", async () => {
     const file = newFile();
-    const pts = (id: string) => engine.evaluate<{ x: number; y: number }[]>(file, `(__diagentUi.editor.graph.model.getCell(${JSON.stringify(id)}).geometry.points || []).map((p) => ({ x: p.x, y: p.y }))`);
+    const pts = (id: string) => engine.evaluate<{ x: number; y: number }[]>(file, `(__pairdrawUi.editor.graph.model.getCell(${JSON.stringify(id)}).geometry.points || []).map((p) => ({ x: p.x, y: p.y }))`);
     const r = await engine.applyPatch({ file, ops: [
       { op: "addNode", id: "a", label: "A", geometry: { x: 0, y: 0, w: 60, h: 40 } },
       { op: "addNode", id: "b", label: "B", geometry: { x: 300, y: 200, w: 60, h: 40 } },
@@ -207,7 +207,7 @@ describe("bridge in real drawio", () => {
     ] });
     expect(r.ok).toBe(true);
     const abs = () => engine.evaluate<{ parent: string; pts: { x: number; y: number }[] }>(file, `(() => {
-      const g = __diagentUi.editor.graph, e = g.model.getCell("e"), v = g.view, s = v.getState(e);
+      const g = __pairdrawUi.editor.graph, e = g.model.getCell("e"), v = g.view, s = v.getState(e);
       return { parent: e.parent.id, pts: s.absolutePoints.slice(1, -1).map((p) => ({ x: Math.round(p.x / v.scale - v.translate.x), y: Math.round(p.y / v.scale - v.translate.y) })) };
     })()`);
     expect(await abs()).toEqual({ parent: "box", pts: [{ x: 350, y: 160 }] });
@@ -251,13 +251,13 @@ describe("bridge in real drawio", () => {
 });
 
 // Page ops (edit_pages): add, rename, remove, duplicate, move.
-const load = (f: string, xml: string) => engine.evaluate(f, `diagent.loadXml(${JSON.stringify(xml)})`);
+const load = (f: string, xml: string) => engine.evaluate(f, `pairdraw.loadXml(${JSON.stringify(xml)})`);
 const pageXml = (id: string, cells: string) =>
   `<diagram id="${id}" name="${id.toUpperCase()}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram>`;
 const cellXml = (id: string) => `<mxCell id="${id}" value="${id}" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>`;
 const two = () => `<mxfile>${pageXml("p1", cellXml("a"))}${pageXml("p2", cellXml("b"))}</mxfile>`;
 const pages = async (f: string) => (await engine.getSpec(f)).pages.map((p) => [p.id, p.name]);
-const current = (f: string) => engine.evaluate<string>(f, "__diagentUi.currentPage.getId()");
+const current = (f: string) => engine.evaluate<string>(f, "__pairdrawUi.currentPage.getId()");
 
 async function fresh() {
   const file = newFile();
@@ -338,10 +338,10 @@ describe("page ops", () => {
 
   it("all ops of one call are one undo step", async () => {
     const file = await fresh();
-    const depth = await engine.evaluate<number>(file, "diagent.undoDepth()");
+    const depth = await engine.evaluate<number>(file, "pairdraw.undoDepth()");
     await engine.applyPageOps({ file, ops: [{ op: "addPage", id: "p3", name: "C" }, { op: "renamePage", page: "p1", name: "A" }, { op: "movePage", page: "p3", index: 0 }] });
-    expect(await engine.evaluate<number>(file, "diagent.undoDepth()")).toBe(depth + 1);
-    await engine.evaluate(file, "diagent.undo()");
+    expect(await engine.evaluate<number>(file, "pairdraw.undoDepth()")).toBe(depth + 1);
+    await engine.evaluate(file, "pairdraw.undo()");
     expect(await pages(file)).toEqual([["p1", "P1"], ["p2", "P2"]]);
   });
 

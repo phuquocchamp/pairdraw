@@ -1,4 +1,4 @@
-// Bundles the daemon, MCP proxy and CLI into plugin/server/diagent.mjs and copies the runtime assets next to it.
+// Bundles the daemon, MCP proxy and CLI into plugin/server/pairdraw.mjs and copies the runtime assets next to it.
 // Deterministic: same sources and same pnpm lockfile give the same bytes (checked by scripts/check-plugin-build.mjs).
 import { build } from "esbuild";
 import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -14,14 +14,14 @@ export async function buildPlugin(outDir = join(ROOT, "plugin/server")) {
   mkdirSync(outDir, { recursive: true });
   await build({
     absWorkingDir: ROOT,
-    entryPoints: ["apps/daemon/src/diagent.ts"],
-    outfile: join(outDir, "diagent.mjs"),
+    entryPoints: ["apps/daemon/src/pairdraw.ts"],
+    outfile: join(outDir, "pairdraw.mjs"),
     bundle: true,
     platform: "node",
     format: "esm",
     target: "node22",
     external: ["playwright-core"],
-    define: { "process.env.DIAGENT_BUNDLED": '"1"' },
+    define: { "process.env.PAIRDRAW_BUNDLED": '"1"' },
     banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
     legalComments: "none",
     charset: "utf8",

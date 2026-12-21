@@ -1,4 +1,4 @@
-import type { DiagramSpec, PagesPatch, PagesResult, Patch, PatchResult } from "@diagent/spec";
+import type { DiagramSpec, PagesPatch, PagesResult, Patch, PatchResult } from "@pairdraw/spec";
 
 export interface PatchHooks {
   // Called once the ops are applied, before save, so tabs can be updated early.

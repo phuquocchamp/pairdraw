@@ -1,12 +1,12 @@
 // Workspace rail of the tab editor (appended to PreConfig.js after activity.js; runtime only, vendor/drawio is untouched).
-// A 48px rail, full height left of the whole editor: the Diagent logo (moved here from drawio's header), Diagrams and
+// A 48px rail, full height left of the whole editor: the Pairdraw logo (moved here from drawio's header), Diagrams and
 // New. Diagrams opens a flyout over the canvas (the canvas keeps its width): the diagrams open in any tab and the recent
 // ones; a click opens one in this tab, the arrow in a new tab. New opens a dialog that creates a diagram from a template
 // (the daemon writes it, see "create" in apps/daemon/src/sync-hub.ts). Everything right of the rail belongs to the open
 // diagram. Lists come from the daemon (sync.js S.diagrams). Paths are user data: everything is set with textContent.
 (function () {
-  if (!window.diagentSync) return;
-  var S = window.diagentSync;
+  if (!window.pairdrawSync) return;
+  var S = window.pairdrawSync;
   var RAIL = 48;
   var MUTED = 'light-dark(var(--secondary-text-color), var(--dark-secondary-text-color))';
   var BORDER = 'light-dark(var(--border-color), var(--dark-border-color))';
@@ -129,7 +129,7 @@
     return url.toString();
   }
 
-  window.diagentOnUi(function (ui) {
+  window.pairdrawOnUi(function (ui) {
     var style = el('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -141,8 +141,8 @@
     logo.href = window.DRAWIO_APP_ICON_URL || '/about.html';
     logo.target = '_blank';
     logo.rel = 'noopener';
-    logo.setAttribute('aria-label', 'About Diagent');
-    logo.setAttribute('title', 'Diagent');
+    logo.setAttribute('aria-label', 'About Pairdraw');
+    logo.setAttribute('title', 'Pairdraw');
     [['dg-light', '/brand/svg/mark.svg'], ['dg-dark', '/brand/svg/mark-white.svg']].forEach(function (m) {
       var img = el('img', m[0]);
       img.src = m[1];
@@ -395,7 +395,7 @@
       if (!S.post({ t: 'create', id: pending, template: picked, folder: folderInput.value.trim(), name: name })) {
         create.disabled = false;
         pending = null;
-        err.textContent = 'Not connected to Diagent. Try again in a moment.';
+        err.textContent = 'Not connected to Pairdraw. Try again in a moment.';
       }
     });
     S.on('created', function (msg) {

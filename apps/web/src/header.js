@@ -2,11 +2,11 @@
 //   Title spot: real file name (full path on hover), hidden: the header stays collapsed and drawio's ^ is removed.
 //   Right of the menubar row, before drawio's format button: save state, agent status pill and the agent notes badge
 //   with its panel.
-// Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
+// Needs window.pairdrawSync from sync.js, so it does nothing in the standalone editor (no ?file=).
 // Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
 (function () {
-  if (!window.diagentSync) return;
-  var S = window.diagentSync;
+  if (!window.pairdrawSync) return;
+  var S = window.pairdrawSync;
   var HOLD_MS = 700; // a pulse stays visible at least this long, however short the patch
 
   var CSS = [
@@ -46,7 +46,7 @@
   ].join('\n');
 
   var LABELS = { saved: 'Saved', saving: 'Saving', 'changed-on-disk': 'Changed on disk', offline: 'Offline' };
-  var H = window.diagentHeader = { pillHistory: [], pillState: null };
+  var H = window.pairdrawHeader = { pillHistory: [], pillState: null };
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -56,7 +56,7 @@
   }
   var plural = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
 
-  window.diagentOnUi(function (ui) {
+  window.pairdrawOnUi(function (ui) {
     var style = el('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -169,9 +169,9 @@
       if (end.parentNode !== ui.menubarContainer) ui.menubarContainer.appendChild(end);
     }
     place();
-    if (ui.diagentPlaceTools) {
-      ui.diagentToolsFloat = true;
-      ui.diagentPlaceTools();
+    if (ui.pairdrawPlaceTools) {
+      ui.pairdrawToolsFloat = true;
+      ui.pairdrawPlaceTools();
       ui.diagramContainer.parentNode.classList.add('dg-float-tools');
     }
     new MutationObserver(place).observe(ui.toolbarContainer, { childList: true, subtree: true });
@@ -266,8 +266,8 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !panel.hidden) togglePanel(false);
     });
-    // Cmd/Ctrl+Shift+L (keys.js diagentNotes) toggles the notes panel.
-    window.addEventListener('diagent:notes', function () { togglePanel(panel.hidden); });
+    // Cmd/Ctrl+Shift+L (keys.js pairdrawNotes) toggles the notes panel.
+    window.addEventListener('pairdraw:notes', function () { togglePanel(panel.hidden); });
     S.on('notes', renderBadge);
     renderBadge();
   });

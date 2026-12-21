@@ -1,5 +1,5 @@
 {
-  "name": "diagent",
+  "name": "pairdraw",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,7 @@
     "test:plugin-install": "node scripts/test-plugin-install.mjs"
   },
   "devDependencies": {
-    "@diagent/spec": "workspace:*",
+    "@pairdraw/spec": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",

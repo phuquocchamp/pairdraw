@@ -14,10 +14,10 @@ describe('editor shell', () => {
     const state = await page.evaluate(() => {
       const w = window as any;
       return {
-        dialog: w.diagentUi.dialog != null,
+        dialog: w.pairdrawUi.dialog != null,
         dialogDom: document.querySelector('.geDialog') != null,
         mode: w.App.mode ?? null,
-        clients: ['drive', 'oneDrive', 'dropbox', 'trello', 'notion', 'm365'].map((k) => w.diagentUi[k] != null),
+        clients: ['drive', 'oneDrive', 'dropbox', 'trello', 'notion', 'm365'].map((k) => w.pairdrawUi[k] != null),
         title: document.title,
       };
     });
@@ -81,11 +81,11 @@ describe('editor shell', () => {
   });
 
   it('allows only anonymize as an opt-in plugin', async () => {
-    const on = await load(browser, '?diagentPlugins=anon');
+    const on = await load(browser, '?pairdrawPlugins=anon');
     expect(on.requests.filter((u) => /\/plugins\//.test(u))).toEqual([`${BASE}/plugins/anonymize.js`]);
     await on.context.close();
 
-    const off = await load(browser, '?diagentPlugins=trello;tr;ex;anon-not');
+    const off = await load(browser, '?pairdrawPlugins=trello;tr;ex;anon-not');
     expect(off.requests.filter((u) => /\/plugins\//.test(u))).toEqual([]);
     await off.context.close();
   });

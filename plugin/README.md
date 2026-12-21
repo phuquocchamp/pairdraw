@@ -1,33 +1,33 @@
-# Diagent Claude Code plugin
+# Pairdraw Claude Code plugin
 
 Agent-first draw.io diagramming for Claude Code: MCP tools, a raw-edit guard, skills with self-check checklists and a reviewer agent.
 
 ## Contents
 
-- `.mcp.json`: the `diagent` MCP server (`node server/diagent.mjs mcp`), a stdio proxy to the Diagent daemon (starts the daemon when none runs).
-- `hooks/`: SessionStart (injects the core rules when the project has `.drawio` files or `.diagent/`) and PreToolUse (blocks raw edits of `*.drawio`). No hook judges diagram quality.
-- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for flowchart, sequence, ER, C4, AWS and BPMN), `skills/review`, `skills/doctor` (`/diagent:doctor`), `agents/diagram-reviewer.md`.
+- `.mcp.json`: the `pairdraw` MCP server (`node server/pairdraw.mjs mcp`), a stdio proxy to the Pairdraw daemon (starts the daemon when none runs).
+- `hooks/`: SessionStart (injects the core rules when the project has `.drawio` files or `.pairdraw/`) and PreToolUse (blocks raw edits of `*.drawio`). No hook judges diagram quality.
+- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for flowchart, sequence, ER, C4, AWS and BPMN), `skills/review`, `skills/doctor` (`/pairdraw:doctor`), `agents/diagram-reviewer.md`.
 
 ## Install and layout
 
 ```
 claude plugin marketplace add phuquocchamp/diagent
-claude plugin install diagent@diagent
+claude plugin install pairdraw@pairdraw
 ```
 
-Claude Code copies this folder into its cache, so nothing here may point outside it. `server/` is the build output of `pnpm build:plugin` (`diagent.mjs` plus `assets/`): plain JS, Node 22 or newer, committed. `playwright-core` is the only runtime dependency left out of the bundle; Claude Code installs it from `package.json` and `package-lock.json`. `bin/diagent` runs `server/diagent.mjs` (`open`, `doctor`). The draw.io web app is downloaded on first use; see the root README.
+Claude Code copies this folder into its cache, so nothing here may point outside it. `server/` is the build output of `pnpm build:plugin` (`pairdraw.mjs` plus `assets/`): plain JS, Node 22 or newer, committed. `playwright-core` is the only runtime dependency left out of the bundle; Claude Code installs it from `package.json` and `package-lock.json`. `bin/pairdraw` runs `server/pairdraw.mjs` (`open`, `doctor`). The draw.io web app is downloaded on first use; see the root README.
 
 `test/stub-mcp.mjs` is a stub MCP server used by tests only.
 
 ## How checking works
 
-Diagent does not lint. The agent checks its own work, guided by the `diagramming` skill:
+Pairdraw does not lint. The agent checks its own work, guided by the `diagramming` skill:
 
 1. Patch in small batches with `patch_diagram`.
 2. Self-check: call `screenshot` and `get_diagram`, then walk `skills/diagramming/checklist.md` and the file for the diagram kind. The checklist also lists what is not a problem (nesting in boundaries, boundaries that overlap on purpose, edges crossing boundary borders).
 3. Fix, then tell the user with `add_note` what changed or what needs their decision.
 
-For a second opinion, `/diagent:review` runs the read-only `diagram-reviewer` agent (tools `get_diagram` and `screenshot` only). It scores the diagram against the same checklists and the request, and returns fixes without editing.
+For a second opinion, `/pairdraw:review` runs the read-only `diagram-reviewer` agent (tools `get_diagram` and `screenshot` only). It scores the diagram against the same checklists and the request, and returns fixes without editing.
 
 Nothing blocks the end of a turn. Only the PreToolUse guard denies actions, and only raw edits of `.drawio` files, to keep the agent on the MCP tools.
 

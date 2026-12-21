@@ -8,12 +8,12 @@ importers:
 
   .:
     devDependencies:
-      '@diagent/spec':
-        specifier: workspace:*
-        version: link:packages/spec
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@pairdraw/spec':
+        specifier: workspace:*
+        version: link:packages/spec
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
@@ -53,28 +53,28 @@ importers:
 
   apps/daemon:
     dependencies:
-      '@diagent/bridge':
+      '@pairdraw/bridge':
         specifier: workspace:*
         version: link:../../packages/bridge
-      '@diagent/spec':
+      '@pairdraw/spec':
         specifier: workspace:*
         version: link:../../packages/spec
 
   apps/web:
     dependencies:
-      '@diagent/spec':
+      '@pairdraw/spec':
         specifier: workspace:*
         version: link:../../packages/spec
 
   packages/bridge:
     dependencies:
-      '@diagent/spec':
+      '@pairdraw/spec':
         specifier: workspace:*
         version: link:../spec
 
   packages/mcp:
     dependencies:
-      '@diagent/spec':
+      '@pairdraw/spec':
         specifier: workspace:*
         version: link:../spec
 

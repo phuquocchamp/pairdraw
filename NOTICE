@@ -1,10 +1,10 @@
-Diagent
-Copyright (c) the Diagent authors
+Pairdraw
+Copyright (c) the Pairdraw authors
 
 This product includes drawio (https://github.com/jgraph/drawio),
 Copyright JGraph Ltd, licensed under the Apache License, Version 2.0.
 drawio is included unmodified as a git submodule at vendor/drawio.
 The full license text is in vendor/drawio/LICENSE.
 
-Diagent is an independent project and is not affiliated with, endorsed by
+Pairdraw is an independent project and is not affiliated with, endorsed by
 or sponsored by JGraph Ltd.

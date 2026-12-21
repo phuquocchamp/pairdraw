@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { assetPath, BUNDLED, DEV_WEBAPP, getWebapp } from './assets.ts';
 
 export const WEBAPP = DEV_WEBAPP;
-export const PORT = Number(process.env.DIAGENT_WEB_PORT ?? 4803);
+export const PORT = Number(process.env.PAIRDRAW_WEB_PORT ?? 4803);
 export const HOST = '127.0.0.1';
 
 // Same-origin only. No unsafe-eval: editor load, drawing, menus and keys work without it
@@ -60,9 +60,9 @@ const MIME: Record<string, string> = {
 const ASSETS = assetPath.brandDir;
 const BRAND: Record<string, [string, string]> = {
   '/favicon.ico': [join(ASSETS, 'favicon.ico'), MIME['.ico']],
-  '/diagent-brand.css': [assetPath.webBrand('brand.css'), MIME['.css']],
+  '/pairdraw-brand.css': [assetPath.webBrand('brand.css'), MIME['.css']],
   '/images/manifest.json': [assetPath.webBrand('manifest.json'), 'application/manifest+json'],
-  '/diagent-manifest.json': [assetPath.webBrand('manifest.json'), 'application/manifest+json'],
+  '/pairdraw-manifest.json': [assetPath.webBrand('manifest.json'), 'application/manifest+json'],
   '/about.html': [assetPath.webBrand('about.html'), MIME['.html']],
   '/NOTICE.txt': [assetPath.notice, MIME['.txt']],
   '/licenses/drawio-LICENSE': [assetPath.drawioLicense, MIME['.txt']],
@@ -71,17 +71,17 @@ const BRAND: Record<string, [string, string]> = {
 // Rewrites the static head and splash of drawio's index.html. Title and metas are replaced, not appended.
 function brandIndex(html: string): string {
   return html
-    .replace(/<title>[\s\S]*?<\/title>/, '<title>Diagent</title>')
+    .replace(/<title>[\s\S]*?<\/title>/, '<title>Pairdraw</title>')
     .replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, '')
     .replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">')
     .replace(/<link rel="canonical"[^>]*>/, '')
-        .replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="diagent-manifest.json">')
+        .replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="pairdraw-manifest.json">')
     .replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">')
     .replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">')
     .replace(/<link rel="shortcut icon"[^>]*>/, '')
-    .replace('</head>', '<link rel="stylesheet" type="text/css" href="diagent-brand.css"></head>')
-    .replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Diagent">')
-    .replace(/<noscript>[\s\S]*?<\/noscript>/, '<noscript><h1>Diagent</h1><p>JavaScript is required.</p></noscript>');
+    .replace('</head>', '<link rel="stylesheet" type="text/css" href="pairdraw-brand.css"></head>')
+    .replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Pairdraw">')
+    .replace(/<noscript>[\s\S]*?<\/noscript>/, '<noscript><h1>Pairdraw</h1><p>JavaScript is required.</p></noscript>');
 }
 
 const readText = (p: string) => readFile(p, 'utf8');
@@ -118,7 +118,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
       if (url.pathname === '/js/PreConfig.js') {
         const body = [
           await readText(join(getWebapp(), 'js/PreConfig.js')),
-          await readText(assetPath.webJs('diagent-config.js')),
+          await readText(assetPath.webJs('pairdraw-config.js')),
           await readText(assetPath.webJs('keys.js')),
           await readText(assetPath.webJs('brand.js')),
           await readText(assetPath.webJs('sync.js')),
@@ -130,7 +130,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse, h
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(body);
       }
-      if (url.pathname === '/diagent-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js' || url.pathname === '/sidebar.js' || url.pathname === '/agent.js') {
+      if (url.pathname === '/pairdraw-config.js' || url.pathname === '/keys.js' || url.pathname === '/sync.js' || url.pathname === '/header.js' || url.pathname === '/activity.js' || url.pathname === '/sidebar.js' || url.pathname === '/agent.js') {
         res.writeHead(200, { ...headers, 'Content-Type': MIME['.js'] });
         return res.end(await readText(assetPath.webJs(url.pathname.slice(1))));
       }
@@ -182,5 +182,5 @@ export function startServer(port = PORT, host = HOST): Promise<Server> {
 
 if (!BUNDLED && process.argv[1] === fileURLToPath(import.meta.url)) {
   await startServer();
-  console.log(`diagent web on http://${HOST}:${PORT}/`);
+  console.log(`pairdraw web on http://${HOST}:${PORT}/`);
 }

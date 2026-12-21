@@ -13,7 +13,7 @@ const clients: DaemonClient[] = [];
 afterEach(() => {
   clients.splice(0).forEach((c) => c.close());
   servers.splice(0).forEach((s) => s.close());
-  delete process.env.DIAGENT_RPC_TIMEOUT_MS;
+  delete process.env.PAIRDRAW_RPC_TIMEOUT_MS;
 });
 
 // A fake daemon socket whose behavior per connection the test supplies.
@@ -29,8 +29,8 @@ async function fake(onConn: (c: Socket) => void) {
 }
 
 describe("DaemonClient", () => {
-  it("a call that gets no answer rejects after DIAGENT_RPC_TIMEOUT_MS", async () => {
-    process.env.DIAGENT_RPC_TIMEOUT_MS = "300";
+  it("a call that gets no answer rejects after PAIRDRAW_RPC_TIMEOUT_MS", async () => {
+    process.env.PAIRDRAW_RPC_TIMEOUT_MS = "300";
     const client = await fake(() => {});
     const t0 = Date.now();
     await expect(client.call("ping", {})).rejects.toThrow(/ping timed out after 300 ms/);
@@ -38,7 +38,7 @@ describe("DaemonClient", () => {
   });
 
   it("a late answer after the timeout is ignored and later calls still work", async () => {
-    process.env.DIAGENT_RPC_TIMEOUT_MS = "200";
+    process.env.PAIRDRAW_RPC_TIMEOUT_MS = "200";
     let first = true;
     const client = await fake((c) => {
       c.on("data", (d) => {
@@ -64,7 +64,7 @@ describe("DaemonClient", () => {
 
   it("writing to a socket that is no longer writable rejects with a clear error", async () => {
     const client = await fake(() => {});
-    process.env.DIAGENT_RPC_TIMEOUT_MS = "2000";
+    process.env.PAIRDRAW_RPC_TIMEOUT_MS = "2000";
     const first = client.call("a", {}).catch(() => {});
     await new Promise((r) => setTimeout(r, 100));
     (client as any).conn.end();

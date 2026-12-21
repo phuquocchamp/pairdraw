@@ -1,10 +1,10 @@
 // Injected into the drawio page after the editor is ready. Plain browser script, no imports.
-// Exposes window.diagent. Contract types live in packages/spec (PatchOp, DiagramSpec, PatchResult).
+// Exposes window.pairdraw. Contract types live in packages/spec (PatchOp, DiagramSpec, PatchResult).
 (function () {
   'use strict';
 
   // Must equal PIN_STYLE_KEY in packages/spec.
-  var PIN_KEY = 'diagentPinned';
+  var PIN_KEY = 'pairdrawPinned';
   var DEFAULT_W = 120;
   var DEFAULT_H = 60;
   // Default size per shape when addNode gives no w/h. Text is sized to its label instead.
@@ -38,7 +38,7 @@
 
   var ui = null;
   function getUi() {
-    if (ui == null) ui = window.__diagentUi;
+    if (ui == null) ui = window.__pairdrawUi;
     if (ui == null) throw new Error('drawio editor is not ready');
     return ui;
   }
@@ -774,7 +774,7 @@
   function undoDepth() { return getUi().editor.undoManager.indexOfNextAdd; }
   function undo() { getUi().editor.undoManager.undo(); }
 
-  window.diagent = {
+  window.pairdraw = {
     applyOps: applyOps, applyPageOps: applyPageOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
     exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo, searchShapes: searchShapes, diffXml: diffXml
   };

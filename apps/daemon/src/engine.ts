@@ -4,7 +4,7 @@ import { readFile, open as openFile, rename, mkdir, unlink } from "node:fs/promi
 import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { Patch, PagesPatch, type DiagramSpec, type PagesResult, type PatchResult } from "@diagent/spec";
+import { Patch, PagesPatch, type DiagramSpec, type PagesResult, type PatchResult } from "@pairdraw/spec";
 import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
 import { assetPath, getWebapp } from "../../web/src/assets.ts";
 
@@ -36,7 +36,7 @@ const CAPTURE_UI = `(() => {
         get: () => main,
         set(f) {
           main = function (cb, cu) {
-            return f.call(this, (ui) => { window.__diagentUi = ui; if (cb) cb(ui); }, cu);
+            return f.call(this, (ui) => { window.__pairdrawUi = ui; if (cb) cb(ui); }, cu);
           };
         },
       });
@@ -164,7 +164,7 @@ export class Engine {
       await page.addInitScript({ content: CAPTURE_UI });
       await page.goto(`http://127.0.0.1:${this.port}/index.html?${URL_PARAMS}`);
       await page.waitForFunction(
-        "(() => { const ui = window.__diagentUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
+        "(() => { const ui = window.__pairdrawUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
         null, { timeout: 30000 });
       await page.addScriptTag({ content: this.bridgeSource! });
       await page.addScriptTag({ content: this.syncSource! });
@@ -187,18 +187,18 @@ export class Engine {
 
   /** drawio's built-in shape search. */
   async searchShapes(query: string, limit: number): Promise<{ title: string; style: Record<string, string>; w: number; h: number }[]> {
-    return (await this.scratch()).evaluate(([q, n]) => (window as any).diagent.searchShapes(q, n), [query, limit] as const);
+    return (await this.scratch()).evaluate(([q, n]) => (window as any).pairdraw.searchShapes(q, n), [query, limit] as const);
   }
 
   /** Semantic diff of two drawio file texts (see bridge diffXml). */
   async diffXml(a: string, b: string): Promise<{ pages: unknown[]; summary: string }> {
-    return (await this.scratch()).evaluate(([x, y]) => (window as any).diagent.diffXml(x, y), [a, b] as const);
+    return (await this.scratch()).evaluate(([x, y]) => (window as any).pairdraw.diffXml(x, y), [a, b] as const);
   }
 
   /** Replaces the whole content of a file (restore of a version): engine page, then disk. The tabs get a full resync. */
   async replace(file: string, xml: string): Promise<void> {
     const p = await this.pageFor(file);
-    await p.evaluate((x) => (window as any).diagentSync.load(x), xml);
+    await p.evaluate((x) => (window as any).pairdrawSync.load(x), xml);
     this.reloaded.add(file);
     await this.save(file);
   }
@@ -209,7 +209,7 @@ export class Engine {
     const page = await this.enginePage();
     try {
       const text = await this.readDisk(file);
-      await page.evaluate((x) => { (window as any).diagent.loadXml(x); (window as any).diagentSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
+      await page.evaluate((x) => { (window as any).pairdraw.loadXml(x); (window as any).pairdrawSync.reset(); }, text === null || text.trim() === "" ? BLANK : text);
       this.disk.set(file, text);
       this.pages.set(file, page);
     } catch (e) {
@@ -231,7 +231,7 @@ export class Engine {
     const text = await this.readDisk(file);
     if (text === null || text === this.disk.get(file)) return false;
     const base = this.disk.get(file) ?? null;
-    const r = await page.evaluate(([x, b]) => (window as any).diagentSync.load(x, b), [text.trim() === "" ? BLANK : text, base && base.trim() !== "" ? base : null] as const);
+    const r = await page.evaluate(([x, b]) => (window as any).pairdrawSync.load(x, b), [text.trim() === "" ? BLANK : text, base && base.trim() !== "" ? base : null] as const);
     this.disk.set(file, text);
     if (r.merged) return "merged"; // the tabs get the merge as an ordinary diff
     this.reloaded.add(file);
@@ -241,7 +241,7 @@ export class Engine {
   /** Diff of the engine page since the last call (null = none). Call after every mutation. */
   async takeDiff(file: string): Promise<{ diff: unknown; hash: string; reloaded: boolean; error?: string | null }> {
     const p = await this.pageFor(file);
-    const r = await p.evaluate(() => (window as any).diagentSync.take());
+    const r = await p.evaluate(() => (window as any).pairdrawSync.take());
     const reloaded = this.reloaded.delete(file);
     return { ...r, reloaded };
   }
@@ -249,21 +249,21 @@ export class Engine {
   /** Applies a diff produced by a tab. Returns the engine's resulting diff (engine wins same-property conflicts). */
   async applyPagesDiff(file: string, diff: unknown): Promise<{ diff: unknown; hash: string; reloaded: boolean; error?: string | null }> {
     const p = await this.pageFor(file);
-    const r = await p.evaluate((d) => (window as any).diagentSync.applyDiff(d), diff);
+    const r = await p.evaluate((d) => (window as any).pairdrawSync.applyDiff(d), diff);
     return { ...r, reloaded: this.reloaded.delete(file) };
   }
 
   /** Current file content as XML plus the page hash (the tab's full resync). */
   async snapshot(file: string): Promise<{ xml: string; hash: string }> {
     const p = await this.pageFor(file);
-    return p.evaluate(() => (window as any).diagentSync.snapshot());
+    return p.evaluate(() => (window as any).pairdrawSync.snapshot());
   }
 
   async applyPatch(patch: Parameters<typeof Patch.parse>[0], hooks?: PatchHooks): Promise<PatchResult> {
     const parsed = Patch.safeParse(patch);
     if (!parsed.success) return { ok: false, applied: 0, issues: [], error: parsed.error.message };
     const p = await this.pageFor(parsed.data.file);
-    const r: PatchResult = await p.evaluate(([ops, page]) => (window as any).diagent.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null] as const);
+    const r: PatchResult = await p.evaluate(([ops, page]) => (window as any).pairdraw.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null] as const);
     if (!r.ok) return r;
     await hooks?.afterApply?.();
     return r;
@@ -273,7 +273,7 @@ export class Engine {
     const parsed = PagesPatch.safeParse(patch);
     if (!parsed.success) return { ok: false, applied: 0, pages: [], error: parsed.error.message };
     const p = await this.pageFor(parsed.data.file);
-    const r: PagesResult = await p.evaluate((ops) => (window as any).diagent.applyPageOps(ops), parsed.data.ops);
+    const r: PagesResult = await p.evaluate((ops) => (window as any).pairdraw.applyPageOps(ops), parsed.data.ops);
     if (!r.ok) return r;
     await hooks?.afterApply?.();
     return r;
@@ -282,7 +282,7 @@ export class Engine {
 
   async getSpec(file: string): Promise<DiagramSpec> {
     const p = await this.pageFor(file);
-    const spec = await p.evaluate(() => (window as any).diagent.getSpec());
+    const spec = await p.evaluate(() => (window as any).pairdraw.getSpec());
     return { ...spec, file };
   }
 
@@ -294,7 +294,7 @@ export class Engine {
   /** SVG (with the file embedded, editable in drawio), PNG or PDF of one page. */
   async export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number; labels?: boolean }): Promise<Buffer> {
     const p = await this.pageFor(file);
-    const svg: string = await p.evaluate(([page, embed]) => (window as any).diagent.snapshot(page, embed), [opts.page ?? null, opts.format === "svg"] as const);
+    const svg: string = await p.evaluate(([page, embed]) => (window as any).pairdraw.snapshot(page, embed), [opts.page ?? null, opts.format === "svg"] as const);
     let edges: string[] = [];
     if (opts.labels) {
       const spec = await this.getSpec(file);
@@ -323,7 +323,7 @@ export class Engine {
   async save(file: string): Promise<void> {
     const p = await this.pageFor(file, false);
     if ((await this.readDisk(file)) !== this.disk.get(file)) throw new Error(`${file} changed on disk, not saved`);
-    const xml: string = await p.evaluate(() => (window as any).diagent.exportXml());
+    const xml: string = await p.evaluate(() => (window as any).pairdraw.exportXml());
     await mkdir(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     const fh = await openFile(tmp, "w");

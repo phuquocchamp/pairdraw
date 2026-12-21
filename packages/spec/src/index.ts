@@ -6,7 +6,7 @@ import { z } from "zod";
 export const Id = z.string().min(1).regex(/^[A-Za-z0-9_.:-]+$/);
 
 // Style key that marks a cell as pinned: layout and agent patches must not move it.
-export const PIN_STYLE_KEY = "diagentPinned";
+export const PIN_STYLE_KEY = "pairdrawPinned";
 
 // Absolute path (POSIX, drive letter or UNC) of a .drawio or .dio file.
 export const DrawioPath = z
@@ -67,7 +67,7 @@ export const PatchOp = z.discriminatedUnion("op", [
     op: z.literal("update"),
     id: Id,
     label: z.string().optional(),
-    style: z.record(StyleKey, StyleValue.nullable()).optional(), // null removes a key; diagentPinned is owned by the pin op
+    style: z.record(StyleKey, StyleValue.nullable()).optional(), // null removes a key; pairdrawPinned is owned by the pin op
     geometry: Geometry.partial().optional(),
     points: z.array(Waypoint).nullable().optional(), // edges only; null or [] clears the bend points
   }),

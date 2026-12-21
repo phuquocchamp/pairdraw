@@ -1,13 +1,13 @@
 // Agent workflow in the tab editor (appended to PreConfig.js after activity.js; vendor/drawio is untouched).
-//   Ask (Cmd/Ctrl+K, keys.js diagentAsk): a request for the agent about the selection, or the whole diagram.
+//   Ask (Cmd/Ctrl+K, keys.js pairdrawAsk): a request for the agent about the selection, or the whole diagram.
 //     It goes to the daemon's queue; the agent reads it with get_requests and answers with add_note.
 //   Review: every agent patch stays highlighted until the user accepts it (Alt+Enter: all) or rejects it
 //     (Alt+Backspace: the one in focus and every later one, undone like a local edit, so the engine and the file follow). ] and [ move the
 //     focus between pending patches and select their cells.
-// Needs window.diagentSync from sync.js. Request and note texts are user or agent text: set with textContent only.
+// Needs window.pairdrawSync from sync.js. Request and note texts are user or agent text: set with textContent only.
 (function () {
-  if (!window.diagentSync) return;
-  var S = window.diagentSync;
+  if (!window.pairdrawSync) return;
+  var S = window.pairdrawSync;
 
   var CSS = [
     '.dg-ask-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.18); z-index: 3000; }',
@@ -43,12 +43,12 @@
     return b;
   }
 
-  window.diagentOnUi(function (ui) {
+  window.pairdrawOnUi(function (ui) {
     var graph = ui.editor.graph, model = graph.model;
     var style = el('style');
     style.textContent = CSS;
     document.head.appendChild(style);
-    var A = window.diagentAgent = {};
+    var A = window.pairdrawAgent = {};
 
     // ---- toast ----
     var toast = el('div', 'dg-toast');
@@ -131,7 +131,7 @@
       else if (e.key === 'Escape') { e.preventDefault(); closeAsk(); }
     });
     back.addEventListener('mousedown', closeAsk);
-    window.addEventListener('diagent:ask', openAsk);
+    window.addEventListener('pairdraw:ask', openAsk);
     S.on('requests', function () { if (!box.hidden) renderRequests(); });
 
     // ---- review of agent patches ----
@@ -221,10 +221,10 @@
     }
     A.accept = accept;
     A.reject = reject;
-    window.addEventListener('diagent:accept', accept);
-    window.addEventListener('diagent:reject', reject);
-    window.addEventListener('diagent:nextChange', function () { focus(1); });
-    window.addEventListener('diagent:prevChange', function () { focus(-1); });
+    window.addEventListener('pairdraw:accept', accept);
+    window.addEventListener('pairdraw:reject', reject);
+    window.addEventListener('pairdraw:nextChange', function () { focus(1); });
+    window.addEventListener('pairdraw:prevChange', function () { focus(-1); });
     S.on('reviews', function () { current = S.reviews.length - 1; render(); });
     graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, render);
     graph.view.addListener(mxEvent.SCALE, render);

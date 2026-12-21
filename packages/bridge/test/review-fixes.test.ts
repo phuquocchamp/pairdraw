@@ -7,11 +7,11 @@ import { Engine } from "../../../apps/daemon/src/engine.ts";
 
 let engine: Engine;
 let n = 0;
-const dir = mkdtempSync(join(tmpdir(), "diagent-bridge-fix-"));
+const dir = mkdtempSync(join(tmpdir(), "pairdraw-bridge-fix-"));
 const newFile = () => join(dir, `f${n++}.drawio`);
 const nodes = async (f: string) => (await engine.getSpec(f)).pages[0].nodes;
 const ids = async (f: string) => (await nodes(f)).map((x) => x.id);
-const load = (f: string, xml: string) => engine.evaluate(f, `diagent.loadXml(${JSON.stringify(xml)})`);
+const load = (f: string, xml: string) => engine.evaluate(f, `pairdraw.loadXml(${JSON.stringify(xml)})`);
 
 const cell = (id: string, extra: string, geo: string) => `<mxCell id="${id}" ${extra}>${geo}</mxCell>`;
 const vgeo = (x: number, y: number, w = 80, h = 40) => `<mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" as="geometry"/>`;
@@ -29,7 +29,7 @@ describe("review fixes: atomicity", () => {
     const file = newFile();
     await engine.open(file);
     const done = await engine.evaluate<number>(file, `(() => { let ok = 0;
-      for (let i = 0; i < 105; i++) if (diagent.applyOps([{ op: 'addNode', id: 'n' + i, label: 'n' }]).ok) ok++;
+      for (let i = 0; i < 105; i++) if (pairdraw.applyOps([{ op: 'addNode', id: 'n' + i, label: 'n' }]).ok) ok++;
       return ok; })()`);
     expect(done).toBe(105);
     const before = (await ids(file)).length;
@@ -45,9 +45,9 @@ describe("review fixes: atomicity", () => {
   it("success is still one undo step after the history is full", async () => {
     const file = newFile();
     await engine.open(file);
-    await engine.evaluate(file, `(() => { for (let i = 0; i < 102; i++) diagent.applyOps([{ op: 'addNode', id: 'n' + i, label: 'n' }]); })()`);
+    await engine.evaluate(file, `(() => { for (let i = 0; i < 102; i++) pairdraw.applyOps([{ op: 'addNode', id: 'n' + i, label: 'n' }]); })()`);
     await engine.applyPatch({ file, ops: [{ op: "addNode", id: "a", label: "A" }, { op: "addNode", id: "b", label: "B" }] });
-    await engine.evaluate(file, "diagent.undo()");
+    await engine.evaluate(file, "pairdraw.undo()");
     const now = await ids(file);
     expect(now).not.toContain("a");
     expect(now).not.toContain("b");
@@ -75,7 +75,7 @@ describe("review fixes: root and layer cells", () => {
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/root or layer|root cell/);
     expect(await ids(file)).toEqual(["a"]);
-    const xml = await engine.evaluate<string>(file, "diagent.exportXml()");
+    const xml = await engine.evaluate<string>(file, "pairdraw.exportXml()");
     expect(xml).toContain('id="1"');
   });
 });
@@ -96,7 +96,7 @@ describe("review fixes: untrusted labels", () => {
 
 describe("review fixes: pages", () => {
   const two = () => `<mxfile>${page("p1", cell("a", `value="A" vertex="1" parent="1"`, vgeo(0, 0)))}${page("p2", cell("b", `value="B" vertex="1" parent="1"`, vgeo(0, 0)))}</mxfile>`;
-  const current = (f: string) => engine.evaluate<string>(f, "__diagentUi.currentPage.getId()");
+  const current = (f: string) => engine.evaluate<string>(f, "__pairdrawUi.currentPage.getId()");
 
   it("a patch without page targets the first page, even after an earlier patch on another page", async () => {
     const file = newFile();
@@ -113,10 +113,10 @@ describe("review fixes: pages", () => {
     await engine.open(file);
     await load(file, two());
     expect(await current(file)).toBe("p1");
-    const depth = await engine.evaluate<number>(file, "diagent.undoDepth()");
+    const depth = await engine.evaluate<number>(file, "pairdraw.undoDepth()");
     await engine.applyPatch({ file, page: "p2", ops: [{ op: "addNode", id: "b2", label: "x" }] });
     expect(await current(file)).toBe("p1");
-    expect(await engine.evaluate<number>(file, "diagent.undoDepth()")).toBe(depth + 1);
+    expect(await engine.evaluate<number>(file, "pairdraw.undoDepth()")).toBe(depth + 1);
   });
 
   it("a failed patch on another page is rolled back and the selection restored", async () => {
@@ -139,16 +139,16 @@ describe("review fixes: pages", () => {
 });
 
 describe("review fixes: pinned and style guarantees", () => {
-  it("update with style keeps diagentPinned; setting or clearing it through style is rejected", async () => {
+  it("update with style keeps pairdrawPinned; setting or clearing it through style is rejected", async () => {
     const file = newFile();
     await engine.applyPatch({ file, ops: [{ op: "addNode", id: "p", label: "P", geometry: { x: 1, y: 2 } }, { op: "pin", id: "p", pinned: true }] });
     expect((await engine.applyPatch({ file, ops: [{ op: "update", id: "p", style: { fillColor: "#ff0000" } }] })).ok).toBe(true);
     expect((await nodes(file))[0].pinned).toBe(true);
-    const r = await engine.applyPatch({ file, ops: [{ op: "update", id: "p", style: { diagentPinned: null } }] });
+    const r = await engine.applyPatch({ file, ops: [{ op: "update", id: "p", style: { pairdrawPinned: null } }] });
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/pin op/);
     expect((await nodes(file))[0].pinned).toBe(true);
-    expect((await engine.applyPatch({ file, ops: [{ op: "addNode", id: "q", label: "q", style: { diagentPinned: "1" } }] })).ok).toBe(false);
+    expect((await engine.applyPatch({ file, ops: [{ op: "addNode", id: "q", label: "q", style: { pairdrawPinned: "1" } }] })).ok).toBe(false);
   });
 
   it("removing a pinned cell (or a group holding one) works with a patch.removed-pinned warning", async () => {
@@ -179,10 +179,10 @@ describe("review fixes: pinned and style guarantees", () => {
     const r = await engine.applyPatch({ file, ops: [{ op: "update", id: "a", style }] });
     expect(r.ok).toBe(false);
     // straight to the bridge, without the schema in front
-    const direct = await engine.evaluate<{ ok: boolean; error: string }>(file, `diagent.applyOps([{ op: 'update', id: 'a', style: ${JSON.stringify(style)} }])`);
+    const direct = await engine.evaluate<{ ok: boolean; error: string }>(file, `pairdraw.applyOps([{ op: 'update', id: 'a', style: ${JSON.stringify(style)} }])`);
     expect(direct.ok).toBe(false);
     expect(direct.error).toMatch(/style/);
-    const xml = await engine.evaluate<string>(file, "diagent.exportXml()");
+    const xml = await engine.evaluate<string>(file, "pairdraw.exportXml()");
     expect(xml).not.toContain("strokeColor=blue");
     expect(xml).not.toContain("fillColor=red");
   });
@@ -192,7 +192,7 @@ describe("review fixes: pinned and style guarantees", () => {
     await engine.open(file);
     await load(file, `<mxfile>${page("p", [
       cell("g", `value="G" style="swimlane;whiteSpace=wrap;html=1;container=1;startSize=24;" vertex="1" parent="1"`, vgeo(400, 300, 200, 150)),
-      cell("pc", `value="P" style="html=1;diagentPinned=1;" vertex="1" parent="g"`, vgeo(30, 50, 60, 30)),
+      cell("pc", `value="P" style="html=1;pairdrawPinned=1;" vertex="1" parent="g"`, vgeo(30, 50, 60, 30)),
       cell("oc", `value="O" style="html=1;" vertex="1" parent="g"`, vgeo(110, 50, 60, 30)),
       cell("a", `value="A" style="html=1;" vertex="1" parent="1"`, vgeo(0, 0)),
       cell("b", `value="B" style="html=1;" vertex="1" parent="1"`, vgeo(0, 0)),
@@ -201,7 +201,7 @@ describe("review fixes: pinned and style guarantees", () => {
     ].join(""))}</mxfile>`);
     // Absolute model coordinates from the rendered view state of the first page.
     const abs = () => engine.evaluate<{ g: { x: number; y: number }; pc: { x: number; y: number } }>(file, `(() => {
-      const g = __diagentUi.editor.graph, v = g.view;
+      const g = __pairdrawUi.editor.graph, v = g.view;
       const at = (id) => { const s = v.getState(g.model.getCell(id)); return { x: Math.round(s.x / v.scale - v.translate.x), y: Math.round(s.y / v.scale - v.translate.y) }; };
       return { g: at("g"), pc: at("pc") };
     })()`);
@@ -219,7 +219,7 @@ describe("review fixes: scoped layout", () => {
     const file = newFile();
     await engine.open(file);
     await load(file, `<mxfile>${page("p", [
-      cell("p1", `value="P" style="html=1;diagentPinned=1;" vertex="1" parent="1"`, vgeo(500, 400)),
+      cell("p1", `value="P" style="html=1;pairdrawPinned=1;" vertex="1" parent="1"`, vgeo(500, 400)),
       cell("a", `value="A" style="html=1;" vertex="1" parent="1"`, vgeo(0, 0)),
       cell("b", `value="B" style="html=1;" vertex="1" parent="1"`, vgeo(0, 0)),
       cell("e1", `edge="1" source="p1" target="a" parent="1"`, `<mxGeometry relative="1" as="geometry"/>`),

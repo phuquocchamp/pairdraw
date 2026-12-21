@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createServer as createNet, type Server as NetServer, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
-import { PagesPatch, Patch } from "@diagent/spec";
+import { PagesPatch, Patch } from "@pairdraw/spec";
 import type { EngineApi } from "./engine-api.ts";
 import { historyDir, lockPath, runDir, socketPath, stateDir, tokenPath } from "./paths.ts";
 import { createHistory, type Author } from "./history.ts";
@@ -540,7 +540,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   // same-origin Origin. The Host header must be our own address (DNS rebinding).
   let httpPort = 0;
   const tokenBuf = Buffer.from(token);
-  const cookieName = () => `diagent_${httpPort}`; // cookies ignore ports: keep ours apart from other local servers
+  const cookieName = () => `pairdraw_${httpPort}`; // cookies ignore ports: keep ours apart from other local servers
   const ownHost = (h: string | undefined) => h === `127.0.0.1:${httpPort}` || h === `localhost:${httpPort}`;
   const ownOrigin = (o: string) => o === `http://127.0.0.1:${httpPort}` || o === `http://localhost:${httpPort}`;
   const cookieValue = (req: IncomingMessage): string => {

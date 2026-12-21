@@ -17,11 +17,11 @@ async function connectClient(session: string): Promise<Client> {
     args: [cli],
     env: {
       ...(process.env as Record<string, string>),
-      DIAGENT_HOME: home,
-      DIAGENT_FAKE_ENGINE: "1",
-      DIAGENT_PORT: "0",
-      DIAGENT_IDLE_MINUTES: "5",
-      DIAGENT_SESSION: session,
+      PAIRDRAW_HOME: home,
+      PAIRDRAW_FAKE_ENGINE: "1",
+      PAIRDRAW_PORT: "0",
+      PAIRDRAW_IDLE_MINUTES: "5",
+      PAIRDRAW_SESSION: session,
     },
   });
   const c = new Client({ name: `test-${session}`, version: "0" });
@@ -40,7 +40,7 @@ afterAll(async () => {
   } catch {}
 });
 
-describe("diagent mcp", () => {
+describe("pairdraw mcp", () => {
   it("two clients started at once share ONE daemon", async () => {
     const [a, b] = await Promise.all([connectClient("A"), connectClient("B")]);
     const names = (await a.listTools()).tools.map((t) => t.name).sort();

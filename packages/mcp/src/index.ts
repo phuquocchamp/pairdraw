@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { PagesPatch, Patch } from "@diagent/spec";
+import { PagesPatch, Patch } from "@pairdraw/spec";
 import { DaemonClient } from "./client.ts";
 
 export { DaemonClient } from "./client.ts";
@@ -18,8 +18,8 @@ const text = (v: unknown, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
-export function createMcpServer(daemon: DaemonClient, session = process.env.DIAGENT_SESSION ?? process.env.CLAUDE_SESSION_ID): McpServer {
-  const server = new McpServer({ name: "diagent", version: "0.0.0" });
+export function createMcpServer(daemon: DaemonClient, session = process.env.PAIRDRAW_SESSION ?? process.env.CLAUDE_SESSION_ID): McpServer {
+  const server = new McpServer({ name: "pairdraw", version: "0.0.0" });
   // client is the MCP client's own name from initialize; the daemon shows it in the activity log
   const call = (method: string, params: object) => daemon.call(method, { ...params, session, client: server.server.getClientVersion()?.name });
 
@@ -52,7 +52,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     "get_selection",
     {
       description:
-        "Return what the user has selected in the open Diagent tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
+        "Return what the user has selected in the open Pairdraw tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
       inputSchema: { file: File },
     },
     async ({ file }) => text(await call("getSelection", { file })),
@@ -93,7 +93,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     "get_requests",
     {
       description:
-        "Requests the user typed on the canvas of the Diagent editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
+        "Requests the user typed on the canvas of the Pairdraw editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
       inputSchema: { file: EditorFile.optional(), peek: z.boolean().optional() },
     },
     async (args) => text(await call("getRequests", args)),
@@ -161,7 +161,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     "open_in_editor",
     {
       description:
-        "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
+        "Return a one-time URL that opens the diagram in the Pairdraw tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
       inputSchema: { file: EditorFile, page: z.string().optional().describe("page id or unique page name to show first; default: the first page") },
     },
     async ({ file, page }) => text(await call("openUrl", page === undefined ? { file } : { file, page })),

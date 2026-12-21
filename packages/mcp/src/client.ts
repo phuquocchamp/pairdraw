@@ -2,9 +2,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync, mkdirSync, statSync } from "node:fs";
 import { connect, type Socket } from "node:net";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { defaultHome } from "../../../apps/daemon/src/paths.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -91,7 +91,7 @@ export class DaemonClient {
 
   // checkBuild: before the first call, replace a running daemon of an older build (the MCP server sets it).
   constructor(opts: { home?: string; timeoutMs?: number; checkBuild?: boolean } = {}) {
-    this.home = opts.home ?? process.env.DIAGENT_HOME ?? join(homedir(), ".diagent");
+    this.home = opts.home ?? defaultHome();
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     if (!opts.checkBuild) this.check = Promise.resolve();
   }
@@ -107,20 +107,20 @@ export class DaemonClient {
   }
 
   private daemonMain(): string {
-    return process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+    return process.env.PAIRDRAW_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
   }
 
   private spawnDaemon(): void {
     const dir = runDir(this.home);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const main = this.daemonMain();
-    const sub = process.env.DIAGENT_DAEMON_SUBCOMMAND; // the plugin bundle is one file: diagent.mjs daemon
+    const sub = process.env.PAIRDRAW_DAEMON_SUBCOMMAND; // the plugin bundle is one file: pairdraw.mjs daemon
     const log = openSync(join(dir, "daemon.log"), "a", 0o600);
     // --home is only a marker so the process can be found with ps/pgrep.
     const child = spawn(process.execPath, [main, ...(sub ? [sub] : []), `--home=${this.home}`], {
       detached: true,
       stdio: ["ignore", log, log],
-      env: { ...process.env, DIAGENT_HOME: this.home },
+      env: { ...process.env, PAIRDRAW_HOME: this.home },
     });
     child.unref();
     closeSync(log);
@@ -147,17 +147,17 @@ export class DaemonClient {
       }
       const st = readStatus(this.home);
       if (st && st.at >= t0) {
-        if (st.state === "error") throw new Error(`diagent daemon could not start: ${st.message}`);
+        if (st.state === "error") throw new Error(`pairdraw daemon could not start: ${st.message}`);
         // A slow first start (drawio download, Chrome) is not a failure: keep waiting while the daemon reports progress, up to 5 minutes.
         deadline = Math.max(deadline, Math.min(t0 + 300_000, st.at + 45_000));
-        if (st.message !== said) console.error(`diagent: ${(said = st.message)}`);
+        if (st.message !== said) console.error(`pairdraw: ${(said = st.message)}`);
       }
       await sleep(delay);
       delay = Math.min(delay * 1.5, 500);
     }
     const st = readStatus(this.home);
-    if (st && st.at >= t0 && st.state !== "error") throw new Error(`diagent daemon is still starting (${st.message}); try again in a minute`);
-    throw new Error(`cannot reach diagent daemon: ${(lastErr as Error)?.message}`);
+    if (st && st.at >= t0 && st.state !== "error") throw new Error(`pairdraw daemon is still starting (${st.message}); try again in a minute`);
+    throw new Error(`cannot reach pairdraw daemon: ${(lastErr as Error)?.message}`);
   }
 
   private check?: Promise<unknown>;
@@ -177,10 +177,10 @@ export class DaemonClient {
       changedAt = statSync(main).mtimeMs;
     } catch {}
     if (!shouldReplace(mine, r.build, changedAt, Number.isNaN(startedAt) ? null : startedAt)) {
-      console.error("diagent: the running daemon is another build; it is newer than this session's plugin, so it is kept");
+      console.error("pairdraw: the running daemon is another build; it is newer than this session's plugin, so it is kept");
       return false;
     }
-    console.error(`diagent: the running daemon (pid ${r.pid}) is an older build; restarting it`);
+    console.error(`pairdraw: the running daemon (pid ${r.pid}) is an older build; restarting it`);
     try {
       process.kill(r.pid, "SIGTERM");
     } catch {
@@ -212,7 +212,7 @@ export class DaemonClient {
             try {
               m = JSON.parse(line);
             } catch {
-              console.error("diagent: ignoring a daemon line that is not JSON");
+              console.error("pairdraw: ignoring a daemon line that is not JSON");
               continue;
             }
             const p = this.pending.get(m?.id);
@@ -249,7 +249,7 @@ export class DaemonClient {
   private async send<T>(method: string, params: unknown): Promise<T> {
     const s = await this.ensure();
     const id = this.nextId++;
-    const ms = Number(process.env.DIAGENT_RPC_TIMEOUT_MS) > 0 ? Number(process.env.DIAGENT_RPC_TIMEOUT_MS) : 60_000;
+    const ms = Number(process.env.PAIRDRAW_RPC_TIMEOUT_MS) > 0 ? Number(process.env.PAIRDRAW_RPC_TIMEOUT_MS) : 60_000;
     return new Promise<T>((res, rej) => {
       if (!s.writable) return rej(new Error("daemon connection is not writable"));
       const timer = setTimeout(() => {

@@ -7,7 +7,7 @@ beforeAll(async () => { browser = await launch(); });
 afterAll(async () => { await browser.close(); });
 
 const graphEval = <T,>(page: Page, fn: (g: any, ui: any) => T): Promise<T> =>
-  page.evaluate(`(${fn.toString()})(window.diagentUi.editor.graph, window.diagentUi)`) as Promise<T>;
+  page.evaluate(`(${fn.toString()})(window.pairdrawUi.editor.graph, window.pairdrawUi)`) as Promise<T>;
 
 describe('Excalidraw preset (default)', () => {
   let page: Page;
@@ -181,7 +181,7 @@ describe('Excalidraw preset (default)', () => {
     expect(await cells(page)).toHaveLength(1); // so the next click on empty canvas adds nothing
 
     await page.keyboard.press('q');
-    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(true);
+    expect(await graphEval(page, (_g, ui) => ui.pairdrawToolLock)).toBe(true);
     await page.keyboard.press('o');
     expect(await tool(page)).toBe('ellipse'); // lock keeps the tool
     await page.mouse.click(900, 650);
@@ -193,7 +193,7 @@ describe('Excalidraw preset (default)', () => {
     await page.keyboard.press('v');
     expect(await tool(page)).toBe('select');
     await page.keyboard.press('q');
-    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
+    expect(await graphEval(page, (_g, ui) => ui.pairdrawToolLock)).toBe(false);
   });
 
   it('toolbar tool group: badges, centered between the toolbar groups, clicks run the tools', async () => {
@@ -232,11 +232,11 @@ describe('Excalidraw preset (default)', () => {
     await page.keyboard.press('h'); // the key and the button stay in step
     expect(await pressed()).toEqual(['Keep tool active', 'Hand (pan)']);
     await page.click('.dg-tool[aria-label^="Keep tool active"]');
-    expect(await graphEval(page, (_g, ui) => ui.diagentToolLock)).toBe(false);
+    expect(await graphEval(page, (_g, ui) => ui.pairdrawToolLock)).toBe(false);
   });
 
   const geometry = (page: Page) => page.evaluate(() => {
-    const g = (window as any).diagentUi.editor.graph;
+    const g = (window as any).pairdrawUi.editor.graph;
     return g.model.getChildCells(g.getDefaultParent()).map((c: any) => ({
       id: c.id, x: c.geometry.x, y: c.geometry.y, w: c.geometry.width, h: c.geometry.height,
       source: c.source?.id ?? null, target: c.target?.id ?? null,
@@ -258,7 +258,7 @@ describe('Excalidraw preset (default)', () => {
     expect((await cells(page))[0].shape).not.toBe('ellipse');
     expect(await tool(page)).toBe('select');
     expect(await graphEval(page, (g) => g.getSelectionCount())).toBe(1);
-    await page.evaluate(() => (window as any).diagentUi.actions.get('undo').funct());
+    await page.evaluate(() => (window as any).pairdrawUi.actions.get('undo').funct());
     expect(await cells(page)).toHaveLength(0);
 
     await page.keyboard.press('4'); // dragging up and left works too
@@ -309,7 +309,7 @@ describe('Excalidraw preset (default)', () => {
   it('zoom controls sit at the bottom left of the canvas, stacked: zoom in, zoom level, zoom out', async () => {
     const z = await page.evaluate(() => {
       const box = document.querySelector('.dg-zoom')!;
-      const canvas = (window as any).diagentUi.diagramContainer.getBoundingClientRect();
+      const canvas = (window as any).pairdrawUi.diagramContainer.getBoundingClientRect();
       const r = box.getBoundingClientRect();
       const kids = [...box.children].map((e) => ({ input: e.classList.contains('geZoomInput'), title: e.getAttribute('title') ?? '', top: e.getBoundingClientRect().top }));
       return { kids, left: r.left - canvas.left, bottom: canvas.bottom - r.bottom, inToolbar: document.querySelector('.geToolbarContainer .geZoomInput') != null };
@@ -327,7 +327,7 @@ describe('Excalidraw preset (default)', () => {
 
     const scale = () => graphEval(page, (g) => g.view.scale);
     // drawio applies zoom clicks after a delay (about a second): wait for the scale to change
-    const settle = (more: boolean) => page.waitForFunction((m) => { const s = (window as any).diagentUi.editor.graph.view.scale; return m ? s > 1 : s < 1; }, more, { timeout: 5000 });
+    const settle = (more: boolean) => page.waitForFunction((m) => { const s = (window as any).pairdrawUi.editor.graph.view.scale; return m ? s > 1 : s < 1; }, more, { timeout: 5000 });
     await page.click('.dg-zoom > a.geButton >> nth=0');
     await settle(true);
     expect(await page.inputValue('.dg-zoom .geZoomInput')).toBe(`${Math.round((await scale()) * 100)}%`);
@@ -363,7 +363,7 @@ describe('Excalidraw preset (default)', () => {
   it('Tab keeps its normal focus behavior with an empty selection', async () => {
     await page.keyboard.press('Tab');
     expect(await cells(page)).toHaveLength(0);
-    const inDiagram = await page.evaluate(() => (window as any).diagentUi.editor.graph.container.contains(document.activeElement));
+    const inDiagram = await page.evaluate(() => (window as any).pairdrawUi.editor.graph.container.contains(document.activeElement));
     expect(inDiagram).toBe(false);
   });
 
@@ -424,7 +424,7 @@ describe('Excalidraw preset (default)', () => {
       const w = window as any;
       w.__events = [];
       for (const n of ['ask', 'accept', 'reject', 'nextChange', 'prevChange', 'notes']) {
-        window.addEventListener(`diagent:${n}`, (e) => w.__events.push([n, (e as CustomEvent).detail.selection]));
+        window.addEventListener(`pairdraw:${n}`, (e) => w.__events.push([n, (e as CustomEvent).detail.selection]));
       }
     });
     for (const k of ['ControlOrMeta+k', 'Alt+Enter', 'Alt+Backspace', ']', '[', 'ControlOrMeta+Shift+L']) {
@@ -491,7 +491,7 @@ describe('keyboard-only diagram', () => {
     const { context, page, requests } = await load(browser);
     await page.evaluate(() => {
       const w = window as any;
-      w.diagentUi.showShortcutsSheet(w.ShortcutsSheet.skins.classic); // what Help > Keyboard Shortcuts calls
+      w.pairdrawUi.showShortcutsSheet(w.ShortcutsSheet.skins.classic); // what Help > Keyboard Shortcuts calls
     });
     await page.waitForTimeout(1000);
     expect(await page.locator('.geShortcutRow').count()).toBeGreaterThan(10);
@@ -514,7 +514,7 @@ describe('draw.io classic preset (?keys=classic)', () => {
 
   it('has only the agent shortcuts configured', async () => {
     const actions = await page.evaluate(() => (window as any).Editor.keyboardShortcuts.map((k: any) => k.action));
-    expect(actions.sort()).toEqual(['diagentAccept', 'diagentActivity', 'diagentAsk', 'diagentNextChange', 'diagentNotes', 'diagentPrevChange', 'diagentReject']);
+    expect(actions.sort()).toEqual(['pairdrawAccept', 'pairdrawActivity', 'pairdrawAsk', 'pairdrawNextChange', 'pairdrawNotes', 'pairdrawPrevChange', 'pairdrawReject']);
   });
 
   it('keeps drawio defaults: d is rectangle, r is rhombus, c is edge, digits do nothing', async () => {
@@ -539,7 +539,7 @@ describe('draw.io classic preset (?keys=classic)', () => {
   it('agent keys still dispatch events', async () => {
     await page.evaluate(() => {
       (window as any).__n = 0;
-      window.addEventListener('diagent:ask', () => (window as any).__n++);
+      window.addEventListener('pairdraw:ask', () => (window as any).__n++);
     });
     await page.keyboard.press('ControlOrMeta+k');
     expect(await page.evaluate(() => (window as any).__n)).toBe(1);

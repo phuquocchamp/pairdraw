@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Engine } from "../src/engine.ts";
 
 let engine: Engine;
-const dir = mkdtempSync(join(tmpdir(), "diagent-g2-"));
+const dir = mkdtempSync(join(tmpdir(), "pairdraw-g2-"));
 const peek = (e: Engine) => e as unknown as { pages: Map<string, unknown>; context: { pages(): unknown[] }; server: { address(): { address: string; port: number } } };
 
 // Raw request so the path and Host header are sent exactly as given.

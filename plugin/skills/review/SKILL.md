@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review a draw.io diagram against the diagramming checklists and the user's request, and return concrete fixes without editing. Use when the user runs /diagent:review or asks for a second opinion on a diagram.
+description: Review a draw.io diagram against the diagramming checklists and the user's request, and return concrete fixes without editing. Use when the user runs /pairdraw:review or asks for a second opinion on a diagram.
 ---
 
 # Review a diagram

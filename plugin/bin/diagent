@@ -1,4 +1,0 @@
-#!/bin/sh
-# diagent open <file.drawio> | doctor. Runs the bundled CLI; on PATH of the Bash tool while the plugin is enabled.
-here=$(cd "$(dirname "$0")" && pwd -P) || exit 1
-exec node "$here/../server/diagent.mjs" "$@"

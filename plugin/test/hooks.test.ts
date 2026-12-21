@@ -8,7 +8,7 @@ const BASE = "/private/tmp/claude-1574288596/s/612464129103/scratchpad/f4"; // s
 mkdirSync(BASE, { recursive: true });
 
 function run(name: string, input: unknown, env: Record<string, string> = {}) {
-  const r = spawnSync("node", [hook(name)], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, DIAGENT_HOME: tmp(), ...env } });
+  const r = spawnSync("node", [hook(name)], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, PAIRDRAW_HOME: tmp(), ...env } });
   return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, raw: r.stdout, err: r.stderr };
 }
 
@@ -25,9 +25,9 @@ describe("SessionStart", () => {
     expect(lines.length).toBeLessThanOrEqual(15);
     expect(out.hookSpecificOutput.additionalContext).toContain("patch_diagram");
   });
-  it("injects rules when cwd has .diagent/", () => {
+  it("injects rules when cwd has .pairdraw/", () => {
     const cwd = tmp();
-    mkdirSync(join(cwd, ".diagent"));
+    mkdirSync(join(cwd, ".pairdraw"));
     expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).toMatch(/patch_diagram.*creates the file/);
     expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).not.toContain("create_diagram");
   });

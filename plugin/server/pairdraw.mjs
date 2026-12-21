@@ -37946,7 +37946,7 @@ var init_src = __esm({
         id: Id,
         label: external_exports.string().optional(),
         style: external_exports.record(StyleKey, StyleValue.nullable()).optional(),
-        // null removes a key; diagentPinned is owned by the pin op
+        // null removes a key; pairdrawPinned is owned by the pin op
         geometry: Geometry.partial().optional(),
         points: external_exports.array(Waypoint).nullable().optional()
         // edges only; null or [] clears the bend points
@@ -38028,16 +38028,46 @@ var init_src = __esm({
   }
 });
 
+// apps/daemon/src/paths.ts
+import { existsSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+function defaultHome() {
+  if (process.env.PAIRDRAW_HOME) return process.env.PAIRDRAW_HOME;
+  const home = join(homedir(), ".pairdraw");
+  const legacy = join(homedir(), ".diagent");
+  if (!existsSync(home) && existsSync(legacy)) {
+    try {
+      renameSync(legacy, home);
+    } catch {
+    }
+  }
+  return home;
+}
+function runDir(home = defaultHome()) {
+  return join(home, "run");
+}
+var socketPath, lockPath, tokenPath, stateDir, historyDir;
+var init_paths = __esm({
+  "apps/daemon/src/paths.ts"() {
+    "use strict";
+    socketPath = (home) => join(runDir(home), "daemon.sock");
+    lockPath = (home) => join(runDir(home), "daemon.lock");
+    tokenPath = (home) => join(runDir(home), "token");
+    stateDir = (home = defaultHome()) => join(home, "state");
+    historyDir = (home = defaultHome()) => join(home, "history");
+  }
+});
+
 // packages/mcp/src/client.ts
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync, mkdirSync, statSync } from "node:fs";
 import { connect } from "node:net";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join as join2, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-function runDir(home) {
-  return join(home, "run");
+function runDir2(home) {
+  return join2(home, "run");
 }
 function pidAlive(pid) {
   try {
@@ -38075,7 +38105,7 @@ function lockedPidAlive(lock) {
 }
 function readStatus(home) {
   try {
-    const st = JSON.parse(readFileSync(join(runDir(home), "status.json"), "utf8"));
+    const st = JSON.parse(readFileSync(join2(runDir2(home), "status.json"), "utf8"));
     return typeof st?.message === "string" && typeof st?.at === "number" ? st : null;
   } catch {
     return null;
@@ -38096,6 +38126,7 @@ var here, sleep, DaemonClient;
 var init_client = __esm({
   "packages/mcp/src/client.ts"() {
     "use strict";
+    init_paths();
     here = dirname(fileURLToPath(import.meta.url));
     sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     DaemonClient = class {
@@ -38106,13 +38137,13 @@ var init_client = __esm({
       home;
       // checkBuild: before the first call, replace a running daemon of an older build (the MCP server sets it).
       constructor(opts = {}) {
-        this.home = opts.home ?? process.env.DIAGENT_HOME ?? join(homedir(), ".diagent");
+        this.home = opts.home ?? defaultHome();
         this.timeoutMs = opts.timeoutMs ?? 15e3;
         if (!opts.checkBuild) this.check = Promise.resolve();
       }
       timeoutMs;
       tryConnect() {
-        const path = join(runDir(this.home), "daemon.sock");
+        const path = join2(runDir2(this.home), "daemon.sock");
         return new Promise((res, rej) => {
           const s = connect(path);
           s.once("connect", () => res(s));
@@ -38120,24 +38151,24 @@ var init_client = __esm({
         });
       }
       daemonMain() {
-        return process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+        return process.env.PAIRDRAW_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
       }
       spawnDaemon() {
-        const dir = runDir(this.home);
+        const dir = runDir2(this.home);
         mkdirSync(dir, { recursive: true, mode: 448 });
         const main = this.daemonMain();
-        const sub = process.env.DIAGENT_DAEMON_SUBCOMMAND;
-        const log = openSync(join(dir, "daemon.log"), "a", 384);
+        const sub = process.env.PAIRDRAW_DAEMON_SUBCOMMAND;
+        const log = openSync(join2(dir, "daemon.log"), "a", 384);
         const child = spawn(process.execPath, [main, ...sub ? [sub] : [], `--home=${this.home}`], {
           detached: true,
           stdio: ["ignore", log, log],
-          env: { ...process.env, DIAGENT_HOME: this.home }
+          env: { ...process.env, PAIRDRAW_HOME: this.home }
         });
         child.unref();
         closeSync(log);
       }
       async open() {
-        const lock = join(runDir(this.home), "daemon.lock");
+        const lock = join2(runDir2(this.home), "daemon.lock");
         const t0 = Date.now();
         let deadline = t0 + this.timeoutMs;
         let delay = 25;
@@ -38156,16 +38187,16 @@ var init_client = __esm({
           }
           const st2 = readStatus(this.home);
           if (st2 && st2.at >= t0) {
-            if (st2.state === "error") throw new Error(`diagent daemon could not start: ${st2.message}`);
+            if (st2.state === "error") throw new Error(`pairdraw daemon could not start: ${st2.message}`);
             deadline = Math.max(deadline, Math.min(t0 + 3e5, st2.at + 45e3));
-            if (st2.message !== said) console.error(`diagent: ${said = st2.message}`);
+            if (st2.message !== said) console.error(`pairdraw: ${said = st2.message}`);
           }
           await sleep(delay);
           delay = Math.min(delay * 1.5, 500);
         }
         const st = readStatus(this.home);
-        if (st && st.at >= t0 && st.state !== "error") throw new Error(`diagent daemon is still starting (${st.message}); try again in a minute`);
-        throw new Error(`cannot reach diagent daemon: ${lastErr?.message}`);
+        if (st && st.at >= t0 && st.state !== "error") throw new Error(`pairdraw daemon is still starting (${st.message}); try again in a minute`);
+        throw new Error(`cannot reach pairdraw daemon: ${lastErr?.message}`);
       }
       check;
       // Once per client: a daemon left running from before a plugin update does not know the new tools. Stop it (SIGTERM:
@@ -38184,10 +38215,10 @@ var init_client = __esm({
         } catch {
         }
         if (!shouldReplace(mine, r.build, changedAt, Number.isNaN(startedAt) ? null : startedAt)) {
-          console.error("diagent: the running daemon is another build; it is newer than this session's plugin, so it is kept");
+          console.error("pairdraw: the running daemon is another build; it is newer than this session's plugin, so it is kept");
           return false;
         }
-        console.error(`diagent: the running daemon (pid ${r.pid}) is an older build; restarting it`);
+        console.error(`pairdraw: the running daemon (pid ${r.pid}) is an older build; restarting it`);
         try {
           process.kill(r.pid, "SIGTERM");
         } catch {
@@ -38218,7 +38249,7 @@ var init_client = __esm({
                 try {
                   m = JSON.parse(line);
                 } catch {
-                  console.error("diagent: ignoring a daemon line that is not JSON");
+                  console.error("pairdraw: ignoring a daemon line that is not JSON");
                   continue;
                 }
                 const p = this.pending.get(m?.id);
@@ -38251,7 +38282,7 @@ var init_client = __esm({
       async send(method, params) {
         const s = await this.ensure();
         const id = this.nextId++;
-        const ms = Number(process.env.DIAGENT_RPC_TIMEOUT_MS) > 0 ? Number(process.env.DIAGENT_RPC_TIMEOUT_MS) : 6e4;
+        const ms = Number(process.env.PAIRDRAW_RPC_TIMEOUT_MS) > 0 ? Number(process.env.PAIRDRAW_RPC_TIMEOUT_MS) : 6e4;
         return new Promise((res, rej) => {
           if (!s.writable) return rej(new Error("daemon connection is not writable"));
           const timer = setTimeout(() => {
@@ -38276,8 +38307,8 @@ var init_client = __esm({
 
 // packages/mcp/src/index.ts
 import { isAbsolute } from "node:path";
-function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? process.env.CLAUDE_SESSION_ID) {
-  const server2 = new McpServer({ name: "diagent", version: "0.0.0" });
+function createMcpServer(daemon2, session = process.env.PAIRDRAW_SESSION ?? process.env.CLAUDE_SESSION_ID) {
+  const server2 = new McpServer({ name: "pairdraw", version: "0.0.0" });
   const call = (method, params) => daemon2.call(method, { ...params, session, client: server2.server.getClientVersion()?.name });
   server2.registerTool(
     "get_diagram",
@@ -38306,7 +38337,7 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
   server2.registerTool(
     "get_selection",
     {
-      description: "Return what the user has selected in the open Diagent tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
+      description: "Return what the user has selected in the open Pairdraw tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
       inputSchema: { file: File2 }
     },
     async ({ file: file2 }) => text(await call("getSelection", { file: file2 }))
@@ -38344,7 +38375,7 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
   server2.registerTool(
     "get_requests",
     {
-      description: "Requests the user typed on the canvas of the Diagent editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
+      description: "Requests the user typed on the canvas of the Pairdraw editor (Cmd/Ctrl+K), each with the cell ids that were selected. Returns the open ones and marks them taken (peek: true leaves them open). Without file, covers every diagram the daemon knows. Answer each with add_note and its request id when done.",
       inputSchema: { file: EditorFile.optional(), peek: external_exports.boolean().optional() }
     },
     async (args) => text(await call("getRequests", args))
@@ -38406,7 +38437,7 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
   server2.registerTool(
     "open_in_editor",
     {
-      description: "Return a one-time URL that opens the diagram in the Diagent tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
+      description: "Return a one-time URL that opens the diagram in the Pairdraw tab editor with live sync. The link works once and expires in 2 minutes. Give it to the user; do not open it yourself.",
       inputSchema: { file: EditorFile, page: external_exports.string().optional().describe("page id or unique page name to show first; default: the first page") }
     },
     async ({ file: file2, page }) => text(await call("openUrl", page === void 0 ? { file: file2 } : { file: file2, page }))
@@ -42269,27 +42300,9 @@ var init_wrapper = __esm({
   }
 });
 
-// apps/daemon/src/paths.ts
-import { homedir as homedir2 } from "node:os";
-import { join as join2 } from "node:path";
-function runDir2(home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) {
-  return join2(home, "run");
-}
-var socketPath, lockPath, tokenPath, stateDir, historyDir;
-var init_paths = __esm({
-  "apps/daemon/src/paths.ts"() {
-    "use strict";
-    socketPath = (home) => join2(runDir2(home), "daemon.sock");
-    lockPath = (home) => join2(runDir2(home), "daemon.lock");
-    tokenPath = (home) => join2(runDir2(home), "token");
-    stateDir = (home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) => join2(home, "state");
-    historyDir = (home = process.env.DIAGENT_HOME ?? join2(homedir2(), ".diagent")) => join2(home, "history");
-  }
-});
-
 // apps/daemon/src/history.ts
 import { createHash as createHash2 } from "node:crypto";
-import { mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync2, renameSync as renameSync2, unlinkSync, writeFileSync } from "node:fs";
 import { join as join3 } from "node:path";
 function createHistory(dir, max = 200) {
   const folder = (file2) => join3(dir, createHash2("sha256").update(file2).digest("hex").slice(0, 32));
@@ -42310,7 +42323,7 @@ function createHistory(dir, max = 200) {
   function writeIndex(file2, vs) {
     const f = join3(folder(file2), "index.json");
     writeFileSync(`${f}.tmp`, JSON.stringify({ file: file2, versions: vs }), { mode: 384 });
-    renameSync(`${f}.tmp`, f);
+    renameSync2(`${f}.tmp`, f);
   }
   function record2(file2, text3, meta3) {
     const vs = list(file2);
@@ -42371,7 +42384,7 @@ var init_history = __esm({
 
 // apps/daemon/src/state.ts
 import { createHash as createHash3 } from "node:crypto";
-import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 function createStateStore(dir, delayMs = 300) {
   const timers = /* @__PURE__ */ new Map();
@@ -42382,13 +42395,13 @@ function createStateStore(dir, delayMs = 300) {
     const tmp = `${path}.${process.pid}.tmp`;
     try {
       writeFileSync2(tmp, JSON.stringify({ file: file2, ...data }), { mode: 384 });
-      renameSync2(tmp, path);
+      renameSync3(tmp, path);
     } catch (e) {
       try {
         unlinkSync2(tmp);
       } catch {
       }
-      console.error(`diagent: cannot save state of ${file2}: ${e.message}`);
+      console.error(`pairdraw: cannot save state of ${file2}: ${e.message}`);
     }
   }
   return {
@@ -42936,7 +42949,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join as join7, normalize, sep } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function brandIndex(html) {
-  return html.replace(/<title>[\s\S]*?<\/title>/, "<title>Diagent</title>").replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, "").replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">').replace(/<link rel="canonical"[^>]*>/, "").replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="diagent-manifest.json">').replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">').replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">').replace(/<link rel="shortcut icon"[^>]*>/, "").replace("</head>", '<link rel="stylesheet" type="text/css" href="diagent-brand.css"></head>').replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Diagent">').replace(/<noscript>[\s\S]*?<\/noscript>/, "<noscript><h1>Diagent</h1><p>JavaScript is required.</p></noscript>");
+  return html.replace(/<title>[\s\S]*?<\/title>/, "<title>Pairdraw</title>").replace(/<meta (name="Description"|name="Keywords"|itemprop=)[^>]*>/gi, "").replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#0E1116">').replace(/<link rel="canonical"[^>]*>/, "").replace(/<link rel="manifest"[^>]*>/, '<link rel="manifest" href="pairdraw-manifest.json">').replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="brand/png/icon-32.png" type="image/png" sizes="32x32"><link rel="icon" href="brand/png/icon-192.png" type="image/png" sizes="192x192">').replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="brand/png/apple-touch-icon.png">').replace(/<link rel="shortcut icon"[^>]*>/, "").replace("</head>", '<link rel="stylesheet" type="text/css" href="pairdraw-brand.css"></head>').replace(/<svg class="geSplashLogo"[\s\S]*?<\/svg>/, '<img class="geSplashLogo" src="brand/svg/mark.svg" alt="Pairdraw">').replace(/<noscript>[\s\S]*?<\/noscript>/, "<noscript><h1>Pairdraw</h1><p>JavaScript is required.</p></noscript>");
 }
 async function handleRequest(req, res, host = HOST) {
   try {
@@ -42963,7 +42976,7 @@ async function handleRequest(req, res, host = HOST) {
     if (url2.pathname === "/js/PreConfig.js") {
       const body = [
         await readText(join7(getWebapp(), "js/PreConfig.js")),
-        await readText(assetPath.webJs("diagent-config.js")),
+        await readText(assetPath.webJs("pairdraw-config.js")),
         await readText(assetPath.webJs("keys.js")),
         await readText(assetPath.webJs("brand.js")),
         await readText(assetPath.webJs("sync.js")),
@@ -42975,7 +42988,7 @@ async function handleRequest(req, res, host = HOST) {
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(body);
     }
-    if (url2.pathname === "/diagent-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js" || url2.pathname === "/sidebar.js" || url2.pathname === "/agent.js") {
+    if (url2.pathname === "/pairdraw-config.js" || url2.pathname === "/keys.js" || url2.pathname === "/sync.js" || url2.pathname === "/header.js" || url2.pathname === "/activity.js" || url2.pathname === "/sidebar.js" || url2.pathname === "/agent.js") {
       res.writeHead(200, { ...headers, "Content-Type": MIME[".js"] });
       return res.end(await readText(assetPath.webJs(url2.pathname.slice(1))));
     }
@@ -43025,7 +43038,7 @@ var init_server3 = __esm({
   async "apps/web/src/server.ts"() {
     "use strict";
     init_assets();
-    PORT = Number(process.env.DIAGENT_WEB_PORT ?? 4803);
+    PORT = Number(process.env.PAIRDRAW_WEB_PORT ?? 4803);
     HOST = "127.0.0.1";
     CSP = [
       "default-src 'self'",
@@ -43069,9 +43082,9 @@ var init_server3 = __esm({
     ASSETS = assetPath.brandDir;
     BRAND = {
       "/favicon.ico": [join7(ASSETS, "favicon.ico"), MIME[".ico"]],
-      "/diagent-brand.css": [assetPath.webBrand("brand.css"), MIME[".css"]],
+      "/pairdraw-brand.css": [assetPath.webBrand("brand.css"), MIME[".css"]],
       "/images/manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
-      "/diagent-manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
+      "/pairdraw-manifest.json": [assetPath.webBrand("manifest.json"), "application/manifest+json"],
       "/about.html": [assetPath.webBrand("about.html"), MIME[".html"]],
       "/NOTICE.txt": [assetPath.notice, MIME[".txt"]],
       "/licenses/drawio-LICENSE": [assetPath.drawioLicense, MIME[".txt"]]
@@ -43080,7 +43093,7 @@ var init_server3 = __esm({
     EDITOR_QUERY = new URLSearchParams(DEFAULT_QUERY).toString();
     if (!BUNDLED && process.argv[1] === fileURLToPath3(import.meta.url)) {
       await startServer();
-      console.log(`diagent web on http://${HOST}:${PORT}/`);
+      console.log(`pairdraw web on http://${HOST}:${PORT}/`);
     }
   }
 });
@@ -43088,7 +43101,7 @@ var init_server3 = __esm({
 // apps/daemon/src/daemon.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { createHash as createHash4, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, renameSync as renameSync3, rmdirSync, statSync as statSync2, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync as existsSync2, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, renameSync as renameSync4, rmdirSync, statSync as statSync2, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join8, resolve as resolve4 } from "node:path";
 import { createServer as createHttp } from "node:http";
@@ -43199,7 +43212,7 @@ function acquireLock(path) {
   }
 }
 async function startDaemon(opts) {
-  const dir = runDir2(opts.home);
+  const dir = runDir(opts.home);
   mkdirSync4(dir, { recursive: true, mode: 448 });
   const lock = lockPath(opts.home);
   const sock = socketPath(opts.home);
@@ -43261,7 +43274,7 @@ async function startDaemon(opts) {
       recordVersion(file2, { author, summary: author === "tab" ? "edited in the editor" : "changed on disk" });
     },
     // Left sidebar: files with a history that are still on disk. The first version says who made the file.
-    known: () => history.files().filter((h) => existsSync(h.file)).map((h) => ({ file: h.file, created: h.first.at, by: h.first.author, changed: h.last.at })),
+    known: () => history.files().filter((h) => existsSync2(h.file)).map((h) => ({ file: h.file, created: h.first.at, by: h.first.author, changed: h.last.at })),
     templates: templateList,
     // New dialog: a bare .drawio name in an existing folder, never over an existing file.
     create: (template, folder, name) => {
@@ -43298,7 +43311,7 @@ async function startDaemon(opts) {
     while (cookies.size > 200) cookies.delete(cookies.values().next().value);
     try {
       writeFileSync3(`${sessionsFile}.tmp`, JSON.stringify([...cookies]), { mode: 384 });
-      renameSync3(`${sessionsFile}.tmp`, sessionsFile);
+      renameSync4(`${sessionsFile}.tmp`, sessionsFile);
     } catch {
     }
   };
@@ -43583,7 +43596,7 @@ async function startDaemon(opts) {
   chmodSync(sock, 384);
   let httpPort = 0;
   const tokenBuf = Buffer.from(token);
-  const cookieName = () => `diagent_${httpPort}`;
+  const cookieName = () => `pairdraw_${httpPort}`;
   const ownHost = (h) => h === `127.0.0.1:${httpPort}` || h === `localhost:${httpPort}`;
   const ownOrigin = (o) => o === `http://127.0.0.1:${httpPort}` || o === `http://localhost:${httpPort}`;
   const cookieValue = (req) => {
@@ -43830,15 +43843,14 @@ var init_engine_api = __esm({
 
 // apps/daemon/src/drawio.ts
 import { createHash as createHash5 } from "node:crypto";
-import { createWriteStream, existsSync as existsSync2, mkdirSync as mkdirSync5, readFileSync as readFileSync6, rmSync, renameSync as renameSync4, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
-import { homedir as homedir3 } from "node:os";
+import { createWriteStream, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync6, rmSync, renameSync as renameSync5, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { dirname as dirname4, join as join9, resolve as resolve5, sep as sep2 } from "node:path";
 import { inflateRawSync as inflateRawSync2 } from "node:zlib";
 function dataDir() {
-  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join9(homedir3(), ".diagent");
+  return process.env.PAIRDRAW_DATA ?? defaultHome();
 }
 function webappOf(dir) {
-  for (const d2 of [join9(dir, "src/main/webapp"), dir]) if (existsSync2(join9(d2, "index.html"))) return d2;
+  for (const d2 of [join9(dir, "src/main/webapp"), dir]) if (existsSync3(join9(d2, "index.html"))) return d2;
   return null;
 }
 function extractWebapp(zipFile, outDir) {
@@ -43947,8 +43959,8 @@ async function installDrawio(dest, onProgress = () => {
     if (isReady(dest)) return;
     rmSync(tmp, { recursive: true, force: true });
     mkdirSync5(tmp, { recursive: true });
-    const url2 = process.env.DIAGENT_DRAWIO_URL ?? DRAWIO_URL;
-    const sha = process.env.DIAGENT_DRAWIO_SHA256 ?? DRAWIO_SHA256;
+    const url2 = process.env.PAIRDRAW_DRAWIO_URL ?? DRAWIO_URL;
+    const sha = process.env.PAIRDRAW_DRAWIO_SHA256 ?? DRAWIO_SHA256;
     onProgress(`downloading draw.io ${DRAWIO_VERSION} (about 55 MB, first run only)`);
     try {
       await download(url2, join9(tmp, "draw.war"), sha, onProgress);
@@ -43956,7 +43968,7 @@ async function installDrawio(dest, onProgress = () => {
       if (e instanceof DrawioError) throw e;
       const why = e?.name === "AbortError" ? "the connection stalled for 30 seconds" : e?.cause?.code ?? e?.cause?.errors?.[0]?.code ?? e?.message ?? String(e);
       throw new DrawioError(
-        `Cannot download draw.io ${DRAWIO_VERSION} from ${url2} (${why}). Diagent needs it once, on first run. Check your internet connection and try again. Offline: download that file elsewhere, unzip it, and set DIAGENT_DRAWIO_DIR to the unzipped folder.`
+        `Cannot download draw.io ${DRAWIO_VERSION} from ${url2} (${why}). Pairdraw needs it once, on first run. Check your internet connection and try again. Offline: download that file elsewhere, unzip it, and set PAIRDRAW_DRAWIO_DIR to the unzipped folder.`
       );
     }
     onProgress(`unpacking draw.io ${DRAWIO_VERSION}`);
@@ -43964,17 +43976,17 @@ async function installDrawio(dest, onProgress = () => {
     extractWebapp(join9(tmp, "draw.war"), webapp2);
     if (!isReady(webapp2)) throw new DrawioError("draw.war has no webapp (index.html or js/app.min.js is missing)");
     rmSync(dest, { recursive: true, force: true });
-    renameSync4(webapp2, dest);
+    renameSync5(webapp2, dest);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
     rmSync(lock, { recursive: true, force: true });
   }
 }
 async function resolveDrawio(onProgress) {
-  const env = process.env.DIAGENT_DRAWIO_DIR;
+  const env = process.env.PAIRDRAW_DRAWIO_DIR;
   if (env) {
     const dir = webappOf(resolve5(env));
-    if (!dir) throw new DrawioError(`DIAGENT_DRAWIO_DIR=${env} has no index.html (neither in it nor in src/main/webapp)`);
+    if (!dir) throw new DrawioError(`PAIRDRAW_DRAWIO_DIR=${env} has no index.html (neither in it nor in src/main/webapp)`);
     return dir;
   }
   if (!BUNDLED) return DEV_WEBAPP;
@@ -43987,6 +43999,7 @@ var init_drawio = __esm({
   "apps/daemon/src/drawio.ts"() {
     "use strict";
     init_assets();
+    init_paths();
     DRAWIO_VERSION = "32.8.3";
     DRAWIO_URL = `https://github.com/jgraph/drawio/releases/download/v${DRAWIO_VERSION}/draw.war`;
     DRAWIO_SHA256 = "2aaaa5f736f2db4ab25c24ded49869d00a631856bc7f54bb23a22478fbf65470";
@@ -43994,7 +44007,7 @@ var init_drawio = __esm({
     DrawioError = class extends Error {
     };
     drawioDir = (data = dataDir()) => join9(data, "drawio", DRAWIO_VERSION);
-    isReady = (dest) => existsSync2(join9(dest, "js/app.min.js")) && existsSync2(join9(dest, "index.html"));
+    isReady = (dest) => existsSync3(join9(dest, "js/app.min.js")) && existsSync3(join9(dest, "index.html"));
     pidAlive3 = (pid) => {
       try {
         process.kill(pid, 0);
@@ -44009,10 +44022,10 @@ var init_drawio = __esm({
 
 // apps/daemon/src/chrome.ts
 import { accessSync, constants } from "node:fs";
-import { homedir as homedir4 } from "node:os";
+import { homedir as homedir2 } from "node:os";
 import { delimiter, join as join10 } from "node:path";
 function findChrome() {
-  const home = homedir4();
+  const home = homedir2();
   const fixed = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", join10(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")] : ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
   const onPath = process.platform === "darwin" ? [] : (process.env.PATH ?? "").split(delimiter).flatMap((d2) => ["google-chrome", "google-chrome-stable"].map((n) => join10(d2, n)));
   for (const p of [...fixed, ...onPath]) {
@@ -44033,7 +44046,7 @@ var CHROME_HELP;
 var init_chrome = __esm({
   "apps/daemon/src/chrome.ts"() {
     "use strict";
-    CHROME_HELP = "Google Chrome was not found. Diagent renders diagrams with the Chrome you already have installed. Install it from https://www.google.com/chrome/ (macOS: brew install --cask google-chrome; Debian/Ubuntu: install the .deb from that page) and retry.";
+    CHROME_HELP = "Google Chrome was not found. Pairdraw renders diagrams with the Chrome you already have installed. Install it from https://www.google.com/chrome/ (macOS: brew install --cask google-chrome; Debian/Ubuntu: install the .deb from that page) and retry.";
   }
 });
 
@@ -44042,7 +44055,7 @@ import { mkdirSync as mkdirSync6, unlinkSync as unlinkSync4, writeFileSync as wr
 import { join as join11 } from "node:path";
 function writeStatus(home, state, message) {
   try {
-    mkdirSync6(runDir2(home), { recursive: true, mode: 448 });
+    mkdirSync6(runDir(home), { recursive: true, mode: 448 });
     writeFileSync5(statusPath(home), JSON.stringify({ state, message, at: Date.now() }), { mode: 384 });
   } catch {
   }
@@ -44058,7 +44071,7 @@ var init_status = __esm({
   "apps/daemon/src/status.ts"() {
     "use strict";
     init_paths();
-    statusPath = (home) => join11(runDir2(home), "status.json");
+    statusPath = (home) => join11(runDir(home), "status.json");
   }
 });
 
@@ -44070,7 +44083,7 @@ __export(engine_exports, {
 });
 import { createServer as createServer2 } from "node:http";
 import { readFile as readFile2, open as openFile, rename as rename2, mkdir as mkdir2, unlink as unlink2 } from "node:fs/promises";
-import { existsSync as existsSync3, statSync as statSync4, createReadStream } from "node:fs";
+import { existsSync as existsSync4, statSync as statSync4, createReadStream } from "node:fs";
 import { dirname as dirname5, extname as extname2, join as join12, resolve as resolve6, sep as sep3 } from "node:path";
 import { chromium } from "playwright-core";
 async function createEngine(opts = {}) {
@@ -44143,7 +44156,7 @@ var init_engine = __esm({
         get: () => main,
         set(f) {
           main = function (cb, cu) {
-            return f.call(this, (ui) => { window.__diagentUi = ui; if (cb) cb(ui); }, cu);
+            return f.call(this, (ui) => { window.__pairdrawUi = ui; if (cb) cb(ui); }, cu);
           };
         },
       });
@@ -44222,7 +44235,7 @@ var init_engine = __esm({
             return res.end();
           }
           const file2 = resolve6(join12(root, path === "/" ? "index.html" : path));
-          if (!file2.startsWith(root + sep3) || !existsSync3(file2) || statSync4(file2).isDirectory()) {
+          if (!file2.startsWith(root + sep3) || !existsSync4(file2) || statSync4(file2).isDirectory()) {
             res.statusCode = 404;
             return res.end();
           }
@@ -44257,7 +44270,7 @@ var init_engine = __esm({
           await page.addInitScript({ content: CAPTURE_UI });
           await page.goto(`http://127.0.0.1:${this.port}/index.html?${URL_PARAMS}`);
           await page.waitForFunction(
-            "(() => { const ui = window.__diagentUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
+            "(() => { const ui = window.__pairdrawUi; return !!(ui && ui.editor && ui.editor.graph && ui.getCurrentFile && ui.getCurrentFile() != null); })()",
             null,
             { timeout: 3e4 }
           );
@@ -44281,16 +44294,16 @@ var init_engine = __esm({
       }
       /** drawio's built-in shape search. */
       async searchShapes(query, limit) {
-        return (await this.scratch()).evaluate(([q, n]) => window.diagent.searchShapes(q, n), [query, limit]);
+        return (await this.scratch()).evaluate(([q, n]) => window.pairdraw.searchShapes(q, n), [query, limit]);
       }
       /** Semantic diff of two drawio file texts (see bridge diffXml). */
       async diffXml(a, b) {
-        return (await this.scratch()).evaluate(([x, y]) => window.diagent.diffXml(x, y), [a, b]);
+        return (await this.scratch()).evaluate(([x, y]) => window.pairdraw.diffXml(x, y), [a, b]);
       }
       /** Replaces the whole content of a file (restore of a version): engine page, then disk. The tabs get a full resync. */
       async replace(file2, xml) {
         const p = await this.pageFor(file2);
-        await p.evaluate((x) => window.diagentSync.load(x), xml);
+        await p.evaluate((x) => window.pairdrawSync.load(x), xml);
         this.reloaded.add(file2);
         await this.save(file2);
       }
@@ -44301,8 +44314,8 @@ var init_engine = __esm({
         try {
           const text2 = await this.readDisk(file2);
           await page.evaluate((x) => {
-            window.diagent.loadXml(x);
-            window.diagentSync.reset();
+            window.pairdraw.loadXml(x);
+            window.pairdrawSync.reset();
           }, text2 === null || text2.trim() === "" ? BLANK2 : text2);
           this.disk.set(file2, text2);
           this.pages.set(file2, page);
@@ -44324,7 +44337,7 @@ var init_engine = __esm({
         const text2 = await this.readDisk(file2);
         if (text2 === null || text2 === this.disk.get(file2)) return false;
         const base = this.disk.get(file2) ?? null;
-        const r = await page.evaluate(([x, b]) => window.diagentSync.load(x, b), [text2.trim() === "" ? BLANK2 : text2, base && base.trim() !== "" ? base : null]);
+        const r = await page.evaluate(([x, b]) => window.pairdrawSync.load(x, b), [text2.trim() === "" ? BLANK2 : text2, base && base.trim() !== "" ? base : null]);
         this.disk.set(file2, text2);
         if (r.merged) return "merged";
         this.reloaded.add(file2);
@@ -44333,26 +44346,26 @@ var init_engine = __esm({
       /** Diff of the engine page since the last call (null = none). Call after every mutation. */
       async takeDiff(file2) {
         const p = await this.pageFor(file2);
-        const r = await p.evaluate(() => window.diagentSync.take());
+        const r = await p.evaluate(() => window.pairdrawSync.take());
         const reloaded = this.reloaded.delete(file2);
         return { ...r, reloaded };
       }
       /** Applies a diff produced by a tab. Returns the engine's resulting diff (engine wins same-property conflicts). */
       async applyPagesDiff(file2, diff) {
         const p = await this.pageFor(file2);
-        const r = await p.evaluate((d2) => window.diagentSync.applyDiff(d2), diff);
+        const r = await p.evaluate((d2) => window.pairdrawSync.applyDiff(d2), diff);
         return { ...r, reloaded: this.reloaded.delete(file2) };
       }
       /** Current file content as XML plus the page hash (the tab's full resync). */
       async snapshot(file2) {
         const p = await this.pageFor(file2);
-        return p.evaluate(() => window.diagentSync.snapshot());
+        return p.evaluate(() => window.pairdrawSync.snapshot());
       }
       async applyPatch(patch, hooks) {
         const parsed = Patch.safeParse(patch);
         if (!parsed.success) return { ok: false, applied: 0, issues: [], error: parsed.error.message };
         const p = await this.pageFor(parsed.data.file);
-        const r = await p.evaluate(([ops, page]) => window.diagent.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null]);
+        const r = await p.evaluate(([ops, page]) => window.pairdraw.applyOps(ops, page), [parsed.data.ops, parsed.data.page ?? null]);
         if (!r.ok) return r;
         await hooks?.afterApply?.();
         return r;
@@ -44361,14 +44374,14 @@ var init_engine = __esm({
         const parsed = PagesPatch.safeParse(patch);
         if (!parsed.success) return { ok: false, applied: 0, pages: [], error: parsed.error.message };
         const p = await this.pageFor(parsed.data.file);
-        const r = await p.evaluate((ops) => window.diagent.applyPageOps(ops), parsed.data.ops);
+        const r = await p.evaluate((ops) => window.pairdraw.applyPageOps(ops), parsed.data.ops);
         if (!r.ok) return r;
         await hooks?.afterApply?.();
         return r;
       }
       async getSpec(file2) {
         const p = await this.pageFor(file2);
-        const spec = await p.evaluate(() => window.diagent.getSpec());
+        const spec = await p.evaluate(() => window.pairdraw.getSpec());
         return { ...spec, file: file2 };
       }
       /** PNG of a page (default: the first), rendered by the browser from the engine's SVG export. */
@@ -44378,7 +44391,7 @@ var init_engine = __esm({
       /** SVG (with the file embedded, editable in drawio), PNG or PDF of one page. */
       async export(file2, opts) {
         const p = await this.pageFor(file2);
-        const svg = await p.evaluate(([page2, embed]) => window.diagent.snapshot(page2, embed), [opts.page ?? null, opts.format === "svg"]);
+        const svg = await p.evaluate(([page2, embed]) => window.pairdraw.snapshot(page2, embed), [opts.page ?? null, opts.format === "svg"]);
         let edges = [];
         if (opts.labels) {
           const spec = await this.getSpec(file2);
@@ -44407,7 +44420,7 @@ var init_engine = __esm({
       async save(file2) {
         const p = await this.pageFor(file2, false);
         if (await this.readDisk(file2) !== this.disk.get(file2)) throw new Error(`${file2} changed on disk, not saved`);
-        const xml = await p.evaluate(() => window.diagent.exportXml());
+        const xml = await p.evaluate(() => window.pairdraw.exportXml());
         await mkdir2(dirname5(file2), { recursive: true });
         const tmp = `${file2}.${process.pid}.tmp`;
         const fh = await openFile(tmp, "w");
@@ -44462,13 +44475,13 @@ var main_exports = {};
 import { createHash as createHash6 } from "node:crypto";
 import { readFileSync as readFileSync7 } from "node:fs";
 async function loadEngine() {
-  if (process.env.DIAGENT_FAKE_ENGINE === "1") {
-    return new FakeEngine({ delayMs: Number(process.env.DIAGENT_FAKE_DELAY_MS ?? 0) });
+  if (process.env.PAIRDRAW_FAKE_ENGINE === "1") {
+    return new FakeEngine({ delayMs: Number(process.env.PAIRDRAW_FAKE_DELAY_MS ?? 0) });
   }
   try {
     writeStatus(void 0, "starting", "starting the daemon");
     const webroot = await resolveDrawio((msg) => {
-      console.error(`diagent: ${msg}`);
+      console.error(`pairdraw: ${msg}`);
       writeStatus(void 0, "downloading", msg);
     });
     setWebapp(webroot);
@@ -44494,12 +44507,12 @@ var init_main = __esm({
       build = createHash6("sha256").update(readFileSync7(process.argv[1])).digest("hex").slice(0, 16);
     } catch {
     }
-    idleMinutes = Number(process.env.DIAGENT_IDLE_MINUTES ?? 30);
+    idleMinutes = Number(process.env.PAIRDRAW_IDLE_MINUTES ?? 30);
     d = await startDaemon({
       build,
       engine: loadEngine,
       // after the lock: a losing daemon must not start Chrome
-      httpPort: Number(process.env.DIAGENT_PORT ?? 4806),
+      httpPort: Number(process.env.PAIRDRAW_PORT ?? 4806),
       idleMs: idleMinutes * 6e4,
       onIdle: () => process.exit(0)
     }).catch((e) => {
@@ -44516,10 +44529,10 @@ var init_main = __esm({
       console.error(ev, e);
       shutdown(1);
     });
-    if (process.env.DIAGENT_TEST_FATAL_MS) setTimeout(() => {
+    if (process.env.PAIRDRAW_TEST_FATAL_MS) setTimeout(() => {
       throw new Error("test fatal");
-    }, Number(process.env.DIAGENT_TEST_FATAL_MS));
-    console.error(`diagent daemon pid=${d.pid} socket=${d.socketPath} http=127.0.0.1:${d.httpPort}`);
+    }, Number(process.env.PAIRDRAW_TEST_FATAL_MS));
+    console.error(`pairdraw daemon pid=${d.pid} socket=${d.socketPath} http=127.0.0.1:${d.httpPort}`);
   }
 });
 
@@ -44528,11 +44541,9 @@ var doctor_exports = {};
 __export(doctor_exports, {
   doctor: () => doctor
 });
-import { existsSync as existsSync4, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync8 } from "node:fs";
 import { createRequire } from "node:module";
 import { connect as connect2 } from "node:net";
-import { homedir as homedir5 } from "node:os";
-import { join as join13 } from "node:path";
 async function doctor() {
   let bad = 0;
   const line = (tag, text2) => {
@@ -44540,19 +44551,19 @@ async function doctor() {
     console.log(`[${tag}] ${text2}`);
   };
   const major = Number(process.versions.node.split(".")[0]);
-  major >= MIN_NODE ? line("ok", `Node ${process.versions.node}`) : line("FAIL", `Node ${process.versions.node} is too old; Diagent needs Node ${MIN_NODE} or newer (https://nodejs.org)`);
+  major >= MIN_NODE ? line("ok", `Node ${process.versions.node}`) : line("FAIL", `Node ${process.versions.node} is too old; Pairdraw needs Node ${MIN_NODE} or newer (https://nodejs.org)`);
   try {
     const v = JSON.parse(readFileSync8(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
     line("ok", `playwright-core ${v}`);
   } catch {
-    line("FAIL", "playwright-core is not installed. Claude Code installs it when it installs the plugin (npm must be on PATH). Reinstall the plugin: claude plugin uninstall diagent@diagent && claude plugin install diagent@diagent");
+    line("FAIL", "playwright-core is not installed. Claude Code installs it when it installs the plugin (npm must be on PATH). Reinstall the plugin: claude plugin uninstall pairdraw@pairdraw && claude plugin install pairdraw@pairdraw");
   }
   const chrome = findChrome();
   chrome ? line("ok", `Google Chrome: ${chrome}`) : line("FAIL", CHROME_HELP);
-  const env = process.env.DIAGENT_DRAWIO_DIR;
+  const env = process.env.PAIRDRAW_DRAWIO_DIR;
   if (env) {
     const w = webappOf(env);
-    w ? line("ok", `draw.io from DIAGENT_DRAWIO_DIR: ${w}`) : line("FAIL", `DIAGENT_DRAWIO_DIR=${env} has no index.html`);
+    w ? line("ok", `draw.io from PAIRDRAW_DRAWIO_DIR: ${w}`) : line("FAIL", `PAIRDRAW_DRAWIO_DIR=${env} has no index.html`);
   } else if (!BUNDLED) {
     line("ok", "draw.io from vendor/drawio (running from the repository)");
   } else {
@@ -44565,8 +44576,8 @@ async function doctor() {
     s.once("connect", () => (s.destroy(), res(true)));
     s.once("error", () => res(false));
   });
-  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join13(homedir5(), ".diagent")})`);
-  if (!up && existsSync4(statusPath())) {
+  line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${defaultHome()})`);
+  if (!up && existsSync5(statusPath())) {
     try {
       const st = JSON.parse(readFileSync8(statusPath(), "utf8"));
       line(st.state === "error" ? "FAIL" : "info", `last daemon start: ${st.state}: ${st.message}`);
@@ -44588,26 +44599,26 @@ var init_doctor = __esm({
   }
 });
 
-// apps/daemon/src/diagent.ts
-import { dirname as dirname6, join as join14, sep as sep4 } from "node:path";
+// apps/daemon/src/pairdraw.ts
+import { dirname as dirname6, join as join13, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 var cmd = process.argv[2];
 var self = fileURLToPath4(import.meta.url);
-process.env.DIAGENT_DAEMON_MAIN ??= self;
-process.env.DIAGENT_DAEMON_SUBCOMMAND ??= "daemon";
-if (!process.env.DIAGENT_DATA) {
+process.env.PAIRDRAW_DAEMON_MAIN ??= self;
+process.env.PAIRDRAW_DAEMON_SUBCOMMAND ??= "daemon";
+if (!process.env.PAIRDRAW_DATA) {
   const parts = dirname6(self).split(sep4);
   const i = parts.lastIndexOf("cache");
-  if (process.env.CLAUDE_PLUGIN_DATA) process.env.DIAGENT_DATA = process.env.CLAUDE_PLUGIN_DATA;
+  if (process.env.CLAUDE_PLUGIN_DATA) process.env.PAIRDRAW_DATA = process.env.CLAUDE_PLUGIN_DATA;
   else if (i > 0 && parts.length === i + 5) {
     const id = `${parts[i + 2]}@${parts[i + 1]}`.replace(/[^A-Za-z0-9_-]/g, "-");
-    process.env.DIAGENT_DATA = join14(parts.slice(0, i).join(sep4) || sep4, "data", id);
+    process.env.PAIRDRAW_DATA = join13(parts.slice(0, i).join(sep4) || sep4, "data", id);
   }
 }
 if (cmd === "mcp" || cmd === "open") await init_cli().then(() => cli_exports);
 else if (cmd === "daemon") await init_main().then(() => main_exports);
 else if (cmd === "doctor") process.exit(await (await Promise.resolve().then(() => (init_doctor(), doctor_exports))).doctor());
 else {
-  console.error("usage: diagent <mcp | daemon | open <file.drawio> | doctor>");
+  console.error("usage: pairdraw <mcp | daemon | open <file.drawio> | doctor>");
   process.exit(2);
 }

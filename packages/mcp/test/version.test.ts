@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildOf, DaemonClient, shouldReplace } from "../src/client.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "diagent-version-"));
+const dir = mkdtempSync(join(tmpdir(), "pairdraw-version-"));
 const home = join(dir, "home");
 const main = resolve(import.meta.dirname, "../../../apps/daemon/src/main.ts");
 // Two entry files with different content stand for two plugin builds; both start the same daemon.
@@ -16,14 +16,14 @@ const entry = (name: string) => {
 };
 const clients: DaemonClient[] = [];
 const client = (file: string) => {
-  process.env.DIAGENT_DAEMON_MAIN = file;
+  process.env.PAIRDRAW_DAEMON_MAIN = file;
   const c = new DaemonClient({ home, checkBuild: true });
   clients.push(c);
   return c;
 };
-const env = { DIAGENT_FAKE_ENGINE: process.env.DIAGENT_FAKE_ENGINE, DIAGENT_PORT: process.env.DIAGENT_PORT, DIAGENT_DAEMON_MAIN: process.env.DIAGENT_DAEMON_MAIN };
-process.env.DIAGENT_FAKE_ENGINE = "1";
-process.env.DIAGENT_PORT = "0";
+const env = { PAIRDRAW_FAKE_ENGINE: process.env.PAIRDRAW_FAKE_ENGINE, PAIRDRAW_PORT: process.env.PAIRDRAW_PORT, PAIRDRAW_DAEMON_MAIN: process.env.PAIRDRAW_DAEMON_MAIN };
+process.env.PAIRDRAW_FAKE_ENGINE = "1";
+process.env.PAIRDRAW_PORT = "0";
 
 afterAll(async () => {
   const last = clients.at(-1);

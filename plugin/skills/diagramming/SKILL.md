@@ -1,6 +1,6 @@
 ---
 name: diagramming
-description: Create, change and self-check draw.io diagrams with the diagent MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
+description: Create, change and self-check draw.io diagrams with the pairdraw MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
 ---
 
 # Diagramming workflow

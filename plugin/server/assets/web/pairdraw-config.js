@@ -9,15 +9,15 @@ window.DRAWIO_CONFIG = {
   compressXml: false,
 };
 
-// diagentOnUi(fn) runs fn(ui) once the EditorUi exists, through drawio's own Draw.loadPlugin queue,
+// pairdrawOnUi(fn) runs fn(ui) once the EditorUi exists, through drawio's own Draw.loadPlugin queue,
 // without a plugin file and without touching the user plugin list. It wraps mxscript so that it
 // fires right after app.min.js loads and before App.main builds the UI.
 (function () {
   var callbacks = [];
   var loadCallbacks = [];
-  window.diagentOnUi = function (fn) { callbacks.push(fn); };
-  // diagentOnLoad(fn) runs right after app.min.js is loaded, before App.main creates the UI.
-  window.diagentOnLoad = function (fn) { loadCallbacks.push(fn); };
+  window.pairdrawOnUi = function (fn) { callbacks.push(fn); };
+  // pairdrawOnLoad(fn) runs right after app.min.js is loaded, before App.main creates the UI.
+  window.pairdrawOnLoad = function (fn) { loadCallbacks.push(fn); };
 
   var mxscriptOrig = window.mxscript;
   window.mxscript = function (src, onLoad) {
@@ -33,11 +33,11 @@ window.DRAWIO_CONFIG = {
     return mxscriptOrig.apply(this, arguments);
   };
 
-  // Opt-in plugins, allowlist of one: ?diagentPlugins=anon. ?offline=1 and ?plugins=0 stop drawio
+  // Opt-in plugins, allowlist of one: ?pairdrawPlugins=anon. ?offline=1 and ?plugins=0 stop drawio
   // from loading any plugin itself, so App.loadPlugins is called here instead (same-origin file).
   var ALLOWED = ['anon'];
-  window.diagentOnUi(function () {
-    var wanted = (urlParams['diagentPlugins'] || '').split(';').filter(function (k) {
+  window.pairdrawOnUi(function () {
+    var wanted = (urlParams['pairdrawPlugins'] || '').split(';').filter(function (k) {
       return ALLOWED.indexOf(k) >= 0;
     });
     if (wanted.length > 0) App.loadPlugins(wanted);

@@ -8,7 +8,7 @@
 
 <div align="center">
 
-# Diagent
+# Pairdraw
 
 **draw.io for AI agents: patch, self-check, review live.**
 
@@ -55,7 +55,7 @@ Ask Claude *"draw the order flow as an AWS event-driven diagram"* and it edits a
 
 ## 📖 About The Project
 
-Diagent is a local, agent-first draw.io editor shipped as a Claude Code plugin: an MCP server, a local daemon that runs the draw.io engine, a live editor tab, skills with self-check checklists, and a read-only reviewer agent.
+Pairdraw is a local, agent-first draw.io editor shipped as a Claude Code plugin: an MCP server, a local daemon that runs the draw.io engine, a live editor tab, skills with self-check checklists, and a read-only reviewer agent.
 
 ### 🧩 The Problem
 
@@ -67,9 +67,9 @@ An agent that writes draw.io XML by hand produces files that look fine as text a
 - **The agent sees its work.** `screenshot` renders a page to PNG, optionally with every cell id drawn on it, so the agent can walk a checklist and fix what it sees.
 - **One file, two editors.** The agent and you edit the same `.drawio` file. Agent patches show in your editor tab, outlined until you accept or reject them.
 - **Raw edits are guarded.** A PreToolUse hook denies Write, Edit and visible shell writes to `*.drawio`, to keep the agent on the MCP tools.
-- **Every change is a version.** History is kept in `~/.diagent/history/`, diffed by cell id, and restorable.
+- **Every change is a version.** History is kept in `~/.pairdraw/history/`, diffed by cell id, and restorable.
 - **Local only.** The daemon listens on 127.0.0.1 with a per-start token. draw.io runs in headless Chrome on your machine; nothing is sent to a hosted service.
-- **draw.io untouched.** The pinned draw.io release is used as is. Diagent adds its UI and bridge from outside, so upstream updates stay a version bump.
+- **draw.io untouched.** The pinned draw.io release is used as is. Pairdraw adds its UI and bridge from outside, so upstream updates stay a version bump.
 
 ### 🏗️ Architecture
 
@@ -77,11 +77,11 @@ An agent that writes draw.io XML by hand produces files that look fine as text a
 flowchart LR
     U([You]) -->|request| C[Claude Code]
     S["skills: diagramming, review<br/>checklists per diagram kind"] -.->|guides| C
-    C <-->|"JSON-RPC over stdio"| M["diagent mcp<br/>stdio proxy"]
-    M <-->|"local socket"| D["diagent daemon<br/>one per machine"]
+    C <-->|"JSON-RPC over stdio"| M["pairdraw mcp<br/>stdio proxy"]
+    M <-->|"local socket"| D["pairdraw daemon<br/>one per machine"]
     D --> E["engine: headless Chrome<br/>draw.io + bridge.js"]
-    D <-->|"read, write, watch"| F[(".drawio files<br/>~/.diagent/history")]
-    D <-->|"HTTP + WebSocket<br/>127.0.0.1:4806"| B["editor tab<br/>draw.io UI + Diagent UI"]
+    D <-->|"read, write, watch"| F[(".drawio files<br/>~/.pairdraw/history")]
+    D <-->|"HTTP + WebSocket<br/>127.0.0.1:4806"| B["editor tab<br/>draw.io UI + Pairdraw UI"]
     U -->|edits| B
 ```
 
@@ -99,9 +99,9 @@ A `patch_diagram` call runs through these steps:
 | MCP server | TypeScript, [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk), stdio proxy to the daemon |
 | Daemon | Node 22, one process per machine, HTTP + WebSocket on 127.0.0.1, idle exit after 30 minutes |
 | Engine | [draw.io](https://github.com/jgraph/drawio) 32.8.3 in headless Chrome through [`playwright-core`](https://playwright.dev) |
-| Editor UI | draw.io web app plus Diagent scripts appended to `PreConfig.js` (header, rail, Activity tab, agent requests, key presets) |
+| Editor UI | draw.io web app plus Pairdraw scripts appended to `PreConfig.js` (header, rail, Activity tab, agent requests, key presets) |
 | Agent guidance | Skills `diagramming` (checklists for flowchart, sequence, ER, C4, AWS, BPMN), `review`, `doctor`; agent `diagram-reviewer` |
-| Distribution | Claude Code plugin + marketplace; one bundled `diagent.mjs` built with esbuild |
+| Distribution | Claude Code plugin + marketplace; one bundled `pairdraw.mjs` built with esbuild |
 | Tests | [Vitest](https://vitest.dev) unit suites, jsdom UI tests, a real plugin install into a throwaway Claude config |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -109,17 +109,17 @@ A `patch_diagram` call runs through these steps:
 ## 🗂️ Project Structure
 
 ```
-diagent/
+pairdraw/
 ├── .claude-plugin/
 │   └── marketplace.json       # Lets `claude plugin marketplace add phuquocchamp/diagent` find the plugin
 ├── plugin/                    # The installed plugin; must not reference anything outside itself
 │   ├── .claude-plugin/        # plugin.json manifest
-│   ├── .mcp.json              # The `diagent` MCP server: node server/diagent.mjs mcp
-│   ├── server/                # Build output of `pnpm build:plugin` (diagent.mjs + assets), committed
+│   ├── .mcp.json              # The `pairdraw` MCP server: node server/pairdraw.mjs mcp
+│   ├── server/                # Build output of `pnpm build:plugin` (pairdraw.mjs + assets), committed
 │   ├── hooks/                 # SessionStart (core rules) and PreToolUse (raw-edit guard)
 │   ├── skills/                # diagramming (checklist, layout, kinds/*.md), review, doctor
 │   ├── agents/                # diagram-reviewer: read-only, scores and returns fixes
-│   └── bin/diagent            # CLI on Claude's PATH: open, doctor
+│   └── bin/pairdraw            # CLI on Claude's PATH: open, doctor
 ├── apps/
 │   ├── daemon/                # Daemon: engine, file I/O and watch, history, sync hub, templates, doctor
 │   └── web/                   # Editor tab: server and scripts added to draw.io (header, sidebar, activity, agent, keys)
@@ -149,40 +149,40 @@ diagent/
 1. Install the plugin:
    ```sh
    claude plugin marketplace add phuquocchamp/diagent
-   claude plugin install diagent@diagent
+   claude plugin install pairdraw@pairdraw
    ```
-   Inside a Claude Code session the same two steps are `/plugin marketplace add phuquocchamp/diagent` and `/plugin install diagent@diagent`.
+   Inside a Claude Code session the same two steps are `/plugin marketplace add phuquocchamp/diagent` and `/plugin install pairdraw@pairdraw`.
 
 2. Run `/reload-plugins` (or start a new session) and check `/mcp`:
    ```
-   plugin:diagent:diagent ✔ connected
+   plugin:pairdraw:pairdraw ✔ connected
    ```
 
-3. Run `/diagent:doctor` to check Node, Chrome, the draw.io download and the daemon.
+3. Run `/pairdraw:doctor` to check Node, Chrome, the draw.io download and the daemon.
 
-**Update:** `claude plugin update diagent@diagent`, then `/reload-plugins` or a new session. A running daemon keeps its old code until it is idle for 30 minutes.
+**Update:** `claude plugin update pairdraw@pairdraw`, then `/reload-plugins` or a new session. A running daemon keeps its old code until it is idle for 30 minutes.
 
-**Uninstall:** `claude plugin uninstall diagent@diagent`.
+**Uninstall:** `claude plugin uninstall pairdraw@pairdraw`.
 
 ### 📥 First Run
 
-Diagent does not ship the draw.io web app (about 140 MB unpacked). The first diagram call downloads the pinned release, draw.io 32.8.3 (`draw.war` from the jgraph/drawio GitHub release, 54.5 MB, sha256 checked), unpacks only the web app into `~/.claude/plugins/data/diagent-diagent/drawio/32.8.3/`, and reuses it from then on, also across plugin updates.
+Pairdraw does not ship the draw.io web app (about 140 MB unpacked). The first diagram call downloads the pinned release, draw.io 32.8.3 (`draw.war` from the jgraph/drawio GitHub release, 54.5 MB, sha256 checked), unpacks only the web app into `~/.claude/plugins/data/pairdraw-pairdraw/drawio/32.8.3/`, and reuses it from then on, also across plugin updates.
 
-The call waits for the download and reports progress in the MCP log. Offline, it fails with a message that says what to do. To use a copy you already have, set `DIAGENT_DRAWIO_DIR`.
+The call waits for the download and reports progress in the MCP log. Offline, it fails with a message that says what to do. To use a copy you already have, set `PAIRDRAW_DRAWIO_DIR`.
 
 ### ⚙️ Configuration
 
-Diagent needs no settings. These environment variables change its defaults:
+Pairdraw needs no settings. These environment variables change its defaults:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIAGENT_DRAWIO_DIR` | | A draw.io checkout or an unzipped `draw.war`, used instead of the download |
-| `DIAGENT_HOME` | `~/.diagent` | Daemon state, run files, token and version history |
-| `DIAGENT_PORT` | `4806` | HTTP and WebSocket port of the daemon, on 127.0.0.1 |
-| `DIAGENT_IDLE_MINUTES` | `30` | The daemon exits after this long without clients |
-| `DIAGENT_RPC_TIMEOUT_MS` | `60000` | Timeout of one MCP call to the daemon |
+| `PAIRDRAW_DRAWIO_DIR` | | A draw.io checkout or an unzipped `draw.war`, used instead of the download |
+| `PAIRDRAW_HOME` | `~/.pairdraw` | Daemon state, run files, token and version history |
+| `PAIRDRAW_PORT` | `4806` | HTTP and WebSocket port of the daemon, on 127.0.0.1 |
+| `PAIRDRAW_IDLE_MINUTES` | `30` | The daemon exits after this long without clients |
+| `PAIRDRAW_RPC_TIMEOUT_MS` | `60000` | Timeout of one MCP call to the daemon |
 
-The plugin passes `CLAUDE_PLUGIN_DATA` to the server as `DIAGENT_DATA`, which is where the draw.io download goes.
+The plugin passes `CLAUDE_PLUGIN_DATA` to the server as `PAIRDRAW_DATA`, which is where the draw.io download goes.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -194,13 +194,13 @@ Ask in plain language. The `diagramming` skill tells Claude which tools to call 
 - *"Make an AWS diagram of this service: API Gateway, Lambda, SQS, DynamoDB"*
 - *"Move the database into the private subnet and fix the crossing edges"*
 - *"What did I select? Turn it into a swimlane"*
-- `/diagent:review` for a second opinion from the read-only reviewer
+- `/pairdraw:review` for a second opinion from the read-only reviewer
 
 From Claude's Bash tool, while the plugin is enabled:
 
 ```sh
-diagent open <file.drawio>   # prints a one-time editor URL
-diagent doctor               # checks Node, Chrome, draw.io download, daemon
+pairdraw open <file.drawio>   # prints a one-time editor URL
+pairdraw doctor               # checks Node, Chrome, draw.io download, daemon
 ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -218,14 +218,14 @@ diagent doctor               # checks Node, Chrome, draw.io download, daemon
 | `add_note`, `clear_notes` | Notes in the editor header; a note can answer a request |
 | `search_shapes` | draw.io's own shape index (AWS, Azure, GCP, Kubernetes...), offline, with styles ready for `addNode` |
 | `export_diagram` | SVG (diagram embedded), PNG or PDF on disk; one page or every page |
-| `list_versions`, `diff_versions`, `restore_version` | Every change is a version in `~/.diagent/history/`, diffed by cell id |
+| `list_versions`, `diff_versions`, `restore_version` | Every change is a version in `~/.pairdraw/history/`, diffed by cell id |
 | `open_in_editor` | One-time link to the live editor tab, optionally on a given page |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## 🖊️ Live Editor
 
-`open_in_editor` or `diagent open` gives a one-time link to the full draw.io editor, served by the daemon on 127.0.0.1.
+`open_in_editor` or `pairdraw open` gives a one-time link to the full draw.io editor, served by the daemon on 127.0.0.1.
 
 - **Review agent patches.** Each patch stays outlined until you accept it (Alt+Enter) or reject it (Alt+Backspace); `]` and `[` move between them.
 - **Ask on the canvas.** Select cells and press Cmd/Ctrl+K to type a request. The agent reads it with `get_requests` and can answer with a note.
@@ -238,7 +238,7 @@ diagent doctor               # checks Node, Chrome, draw.io download, daemon
 
 ## 🔍 How Checking Works
 
-Diagent does not lint. The agent checks its own work, guided by the `diagramming` skill:
+Pairdraw does not lint. The agent checks its own work, guided by the `diagramming` skill:
 
 1. Patch in small batches with `patch_diagram`.
 2. Call `screenshot` and `get_diagram`, then walk `checklist.md` and the file for the diagram kind. The checklist also lists what is not a problem, such as nesting in boundaries.
@@ -256,7 +256,7 @@ Nothing blocks the end of a turn. Only the PreToolUse guard denies actions, and 
 git clone https://github.com/phuquocchamp/diagent.git && cd diagent
 git submodule update --init      # vendor/drawio, so no download is needed
 pnpm install
-claude --plugin-dir ./plugin     # run the plugin in place; /mcp shows plugin:diagent:diagent
+claude --plugin-dir ./plugin     # run the plugin in place; /mcp shows plugin:pairdraw:pairdraw
 ```
 
 ### Build and test

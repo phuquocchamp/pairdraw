@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Engine } from "../src/engine.ts";
 
 let engine: Engine;
-const dir = mkdtempSync(join(tmpdir(), "diagent-engine-"));
+const dir = mkdtempSync(join(tmpdir(), "pairdraw-engine-"));
 
 beforeAll(async () => { engine = new Engine({ port: 0 }); await engine.start(); }, 60000);
 afterAll(async () => { await engine.close(); });

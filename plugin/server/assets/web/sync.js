@@ -10,7 +10,7 @@
   if (!file) return;
 
   var listeners = {};
-  var S = window.diagentSync = {
+  var S = window.pairdrawSync = {
     file: file,
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
@@ -30,7 +30,7 @@
     S.emit('status', s);
   }
 
-  window.diagentOnUi(function (ui) {
+  window.pairdrawOnUi(function (ui) {
     var graph = ui.editor.graph;
     var model = graph.model;
     var ws = null;

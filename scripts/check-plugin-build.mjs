@@ -6,7 +6,7 @@ import { buildPlugin, ROOT } from "./build-plugin.mjs";
 
 const files = (dir) => readdirSync(dir, { recursive: true }).filter((f) => statSync(join(dir, f)).isFile()).sort();
 
-const tmp = mkdtempSync(join(tmpdir(), "diagent-build-"));
+const tmp = mkdtempSync(join(tmpdir(), "pairdraw-build-"));
 try {
   const fresh = join(tmp, "server");
   await buildPlugin(fresh);

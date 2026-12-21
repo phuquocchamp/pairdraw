@@ -62,7 +62,7 @@ describe("activity sidebar", () => {
     expect(await canvasWidth(page)).toBe(full); // no extra column
 
     // a selection change rebuilds drawio's tabs: Activity stays open
-    await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; g.setSelectionCell(g.model.getCell("a")); });
+    await page.evaluate(() => { const g = (window as any).pairdrawSync.ui.editor.graph; g.setSelectionCell(g.model.getCell("a")); });
     await until(() => active(), (a) => a.length === 1 && a[0] === "Activity");
     expect(await page.locator(".geFormatContainer .geFormatTitle").evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetWidth > 0).map((e) => (e as HTMLElement).innerText))).toEqual(["Style", "Text", "Arrange", "Activity"]);
     expect(await open(page)).toBe(true);
@@ -85,8 +85,8 @@ describe("activity sidebar", () => {
     expect(await active()).toEqual(["Arrange"]);
 
     // with the format panel closed, the shortcut opens it on the Activity tab
-    await page.evaluate(() => (window as any).diagentSync.ui.toggleFormatPanel(false));
-    await until(() => page.evaluate(() => (window as any).diagentSync.ui.isFormatPanelVisible()), (v) => v === false);
+    await page.evaluate(() => (window as any).pairdrawSync.ui.toggleFormatPanel(false));
+    await until(() => page.evaluate(() => (window as any).pairdrawSync.ui.isFormatPanelVisible()), (v) => v === false);
     expect(await until(() => page.locator(".dg-fmt-split").isVisible(), (v) => v === false)).toBe(false); // after the close transition
     await page.keyboard.press("ControlOrMeta+Shift+X");
     expect(await until(() => open(page), (v) => v === true)).toBe(true);
@@ -109,7 +109,7 @@ describe("activity sidebar", () => {
     await page.mouse.up();
     expect(await fmtWidth()).toBe(340);
     expect(await until(() => canvasWidth(page), (w) => w === full - 100)).toBe(full - 100);
-    expect(await page.evaluate(() => localStorage.getItem("diagent.formatWidth"))).toBe("340");
+    expect(await page.evaluate(() => localStorage.getItem("pairdraw.formatWidth"))).toBe("340");
 
     // clamped: never below 240, never above half the window
     await page.mouse.move(x - 100, y);
@@ -133,7 +133,7 @@ describe("activity sidebar", () => {
     await page.screenshot({ path: join(EVIDENCE, "activity-tab-wide.png") });
     await page.locator(".dg-fmt-split").dblclick();
     expect(await fmtWidth()).toBe(240);
-    expect(await page.evaluate(() => localStorage.getItem("diagent.formatWidth"))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem("pairdraw.formatWidth"))).toBeNull();
     await context.close();
   });
 
@@ -213,7 +213,7 @@ describe("activity sidebar", () => {
 
     // a tab edit is recorded with source "tab"
     await page.evaluate(() => {
-      const g = (window as any).diagentSync.ui.editor.graph;
+      const g = (window as any).pairdrawSync.ui.editor.graph;
       g.model.setValue(g.model.getCell("c"), "Renamed");
     });
     await until(() => rows(page).first().getAttribute("data-source"), (s) => s === "tab", 2000);
@@ -224,9 +224,9 @@ describe("activity sidebar", () => {
 
     // clicking a row with ids selects those cells
     await edit.click();
-    expect(await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id))).toEqual(["c"]);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id))).toEqual(["c"]);
     await rows(page).nth(3).click(); // the first patch: n1, n2, a, layout has none
-    const sel: string[] = await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
+    const sel: string[] = await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
     expect(sel).toEqual(["a", "n1", "n2"]);
 
     // a second tab gets the backlog with its first sync
@@ -262,7 +262,7 @@ describe("activity sidebar", () => {
 
     // pending row and live dot, driven by a start entry that has no end yet
     await page.evaluate(() => {
-      const S = (window as any).diagentSync;
+      const S = (window as any).pairdrawSync;
       S.activity.push({ id: "p", at: Date.now(), source: "mcp", client: "c", tool: "patch_diagram", pending: true, ms: null, ok: null, summary: "addNode 1", ids: [] });
       S.emit("activity", S.activity);
     });

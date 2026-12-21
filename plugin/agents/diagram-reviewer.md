@@ -1,7 +1,7 @@
 ---
 name: diagram-reviewer
 description: Read-only reviewer for draw.io diagrams. Use after a diagram is created or changed to score it against the checklists and the user's request. It returns fixes and never edits.
-tools: Read, Grep, Glob, mcp__plugin_diagent_diagent__get_diagram, mcp__plugin_diagent_diagent__screenshot, mcp__plugin_diagent_diagent__list_versions, mcp__plugin_diagent_diagent__diff_versions
+tools: Read, Grep, Glob, mcp__plugin_pairdraw_pairdraw__get_diagram, mcp__plugin_pairdraw_pairdraw__screenshot, mcp__plugin_pairdraw_pairdraw__list_versions, mcp__plugin_pairdraw_pairdraw__diff_versions
 ---
 
 You review diagrams and never edit them. You have no patch tools on purpose.

@@ -20,7 +20,7 @@ export const templateList = () => TEMPLATES.map((t) => ({ id: t.id, name: t.name
 
 const BLANK = `<mxfile><diagram id="page-1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>\n`;
 
-// drawio stores a compressed page as base64 of raw deflate of the URI-encoded XML. Diagent files are uncompressed.
+// drawio stores a compressed page as base64 of raw deflate of the URI-encoded XML. Pairdraw files are uncompressed.
 function decompress(text: string): string {
   return decodeURIComponent(inflateRawSync(Buffer.from(text.trim(), "base64")).toString("latin1"));
 }

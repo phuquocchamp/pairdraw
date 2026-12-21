@@ -53,7 +53,7 @@ if (hit) {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason:
-          "Do not edit .drawio XML directly. Use the diagent MCP tools: patch_diagram to change a diagram; on a new path it creates the file.",
+          "Do not edit .drawio XML directly. Use the pairdraw MCP tools: patch_diagram to change a diagram; on a new path it creates the file.",
       },
     }),
   );

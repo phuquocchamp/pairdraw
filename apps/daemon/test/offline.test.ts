@@ -51,15 +51,15 @@ describe("tab edits while the daemon is away", () => {
 
     await daemon!.close(); // e.g. a plugin update or idle exit
     daemon = null;
-    await until(() => t.page.evaluate(() => (window as any).diagentSync.status), (s) => s === "offline");
+    await until(() => t.page.evaluate(() => (window as any).pairdrawSync.status), (s) => s === "offline");
     await t.page.evaluate(() => {
-      const g = (window as any).diagentSync.ui.editor.graph;
+      const g = (window as any).pairdrawSync.ui.editor.graph;
       g.model.setValue(g.model.getCell("a"), "Alpha (offline)");
       const v = g.insertVertex(g.getDefaultParent(), "off1", "Made offline", 40, 200, 120, 60);
       g.model.remove(g.model.getCell("b"));
       return v.id;
     });
-    expect(await t.page.evaluate(() => (window as any).diagentSync.status)).toBe("offline");
+    expect(await t.page.evaluate(() => (window as any).pairdrawSync.status)).toBe("offline");
 
     await start(); // same home: the tab's session cookie is still valid
     expect(statSync(join(home, "run", "sessions.json")).mode & 0o777).toBe(0o600);
@@ -75,8 +75,8 @@ describe("tab edits while the daemon is away", () => {
     expect(text).not.toContain('id="b"');
     const h = (await engine.sync!.snapshot(file)).hash;
     expect(await until(() => tabHash(t.page), (x) => x === h)).toBe(h);
-    expect(await t.page.evaluate(() => (window as any).diagentSync.stats.rebased)).toBe(1);
-    expect(await until(() => t.page.evaluate(() => (window as any).diagentSync.status), (s) => s === "saved")).toBe("saved");
+    expect(await t.page.evaluate(() => (window as any).pairdrawSync.stats.rebased)).toBe(1);
+    expect(await until(() => t.page.evaluate(() => (window as any).pairdrawSync.status), (s) => s === "saved")).toBe("saved");
     await t.context.close();
   });
 
@@ -86,10 +86,10 @@ describe("tab edits while the daemon is away", () => {
     if (!daemon) await start();
     const t = await openTab(browser, daemon!, file);
     await daemon!.close();
-    await until(() => t.page.evaluate(() => (window as any).diagentSync.status), (s) => s === "offline");
+    await until(() => t.page.evaluate(() => (window as any).pairdrawSync.status), (s) => s === "offline");
     await start();
-    await until(() => t.page.evaluate(() => (window as any).diagentSync.stats.fulls), (n) => n >= 2, 8000);
-    const s = await t.page.evaluate(() => (window as any).diagentSync.stats);
+    await until(() => t.page.evaluate(() => (window as any).pairdrawSync.stats.fulls), (n) => n >= 2, 8000);
+    const s = await t.page.evaluate(() => (window as any).pairdrawSync.stats);
     expect(s.rebased).toBe(0);
     expect(s.sent).toBe(0);
     await t.context.close();

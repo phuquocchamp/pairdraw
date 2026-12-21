@@ -1,14 +1,14 @@
-# Diagent: plan sản phẩm
+# Pairdraw: plan sản phẩm
 
 ## 0. Tên sản phẩm
 
 | Tên | Ý nghĩa | npm | GitHub username | Nhận xét |
 |---|---|---|---|---|
-| **Diagent** | diagram + agent | Còn trống | Đã có người dùng | Nói đúng định vị, ngắn. Dùng org `diagent-app` hoặc `diagent-dev` |
+| **Pairdraw** | diagram + agent | Còn trống | Đã có người dùng | Nói đúng định vị, ngắn. Dùng org `pairdraw-app` hoặc `pairdraw-dev` |
 | **Draftwire** | bản nháp + nối dây | Còn trống | Đã có người dùng | Trung tính, không bị bó vào chữ "AI" |
 | **Drawpilot** | vẽ + pilot | Còn trống | Đã có người dùng | Dễ bị liên tưởng tới Copilot |
 
-**Chọn: Diagent.** Trước khi công bố, kiểm tra EUIPO/USPTO và domain (`diagent.dev`, `.app`).
+**Chọn: Pairdraw.** Trước khi công bố, kiểm tra EUIPO/USPTO và domain (`pairdraw.dev`, `.app`).
 
 ## 1. Định vị
 
@@ -21,8 +21,8 @@
 **Nguyên tắc:** MCP làm việc trực tiếp với engine drawio, không đi qua app. Engine drawio (mxGraph) cần DOM nên chạy trong Chromium headless do một daemon local điều khiển. Giao diện cho người dùng chỉ là một client xem và sửa, nên MVP không cần app desktop.
 
 ```
-Claude Code ──stdio──> diagent mcp ─┐
-hooks / CLI (diagent open) ─────────┼──socket──> diagent daemon (Node, 1 process/máy)
+Claude Code ──stdio──> pairdraw mcp ─┐
+hooks / CLI (pairdraw open) ─────────┼──socket──> pairdraw daemon (Node, 1 process/máy)
                                     │              ├─ Engine: Chromium headless chạy drawio + bridge.js
                                     │              │    (applyOps, layout, export, screenshot) 
                                     │              ├─ File I/O: .drawio trên đĩa, theo dõi file thay đổi
@@ -41,19 +41,19 @@ Trình duyệt (tab editor) <──WS──────────────�
   - File `.drawio` trên đĩa là nguồn sự thật. Daemon lưu file sau mỗi patch, theo dõi thay đổi từ bên ngoài (git checkout, editor khác) và nạp lại.
   - Nhắm sơ đồ theo đường dẫn file. File chưa mở thì daemon tự mở trong engine.
   - Nhiều session Claude Code dùng chung một daemon.
-- **MCP (`diagent mcp`):** proxy stdio mỏng. Daemon chưa chạy thì tự khởi động (lockfile + Unix socket / named pipe), đã chạy thì kết nối vào.
+- **MCP (`pairdraw mcp`):** proxy stdio mỏng. Daemon chưa chạy thì tự khởi động (lockfile + Unix socket / named pipe), đã chạy thì kết nối vào.
 - **Tab editor:** trang drawio đầy đủ phục vụ từ daemon. Là bản sao của engine, đồng bộ hai chiều bằng cơ chế diff/patch theo page mà drawio dùng cho cộng tác realtime (`diffPages`/`patchPages` trong `EditorUi`). Mỗi patch của agent là một bước undo trong tab.
 - **Sidebar Activity (tab editor):** panel bên phải, dưới dạng cột thứ năm của lưới CSS drawio, nằm cạnh format panel; đóng lại thì canvas lấy lại toàn bộ chiều rộng. Hiện theo thời gian thực mọi thứ MCP client và tab làm với file đang mở: giờ, tên client (`clientInfo.name`, proxy MCP gửi kèm mỗi RPC), tool, tóm tắt (patch: số op theo loại, ghi chú: nội dung cắt 120 ký tự), thời gian chạy, lỗi tô đỏ; lệnh chỉ đọc (`get_diagram`, `screenshot`) làm mờ và có nút "Hide reads". Bấm một dòng thì chọn các cell liên quan. Daemon ghi mỗi RPC chạm tới file (và mỗi lần tab sửa) vào ring buffer 200 mục cho mỗi file, chỉ lưu metadata (không XML, token, URL mở một lần hay ảnh), phát mục bắt đầu và mục kết thúc qua WS sync, tab mới kết nối nhận backlog cùng lần sync đầu. Mở bằng nút "Activity" ở header hoặc `Cmd/Ctrl+Shift+X`.
-- **Rail workspace (tab editor, quyết định 2026-12-14):** dải 48 px bên trái toàn bộ editor, cao hết màn hình. Mọi thứ bên phải rail (header, shapes panel, canvas, format panel) thuộc về diagram đang mở và giữ nguyên như drawio; logo Diagent chuyển từ header của drawio lên đầu rail. Rail có hai nút:
+- **Rail workspace (tab editor, quyết định 2026-12-14):** dải 48 px bên trái toàn bộ editor, cao hết màn hình. Mọi thứ bên phải rail (header, shapes panel, canvas, format panel) thuộc về diagram đang mở và giữ nguyên như drawio; logo Pairdraw chuyển từ header của drawio lên đầu rail. Rail có hai nút:
   - **Diagrams:** flyout 288 px đè lên canvas (canvas không co lại), đóng khi bấm ra ngoài hoặc Escape. Liệt kê các file đang mở trong tab (chấm trạng thái agent, số request đang chờ, số ghi chú) và file gần đây (file có lịch sử phiên bản, xếp theo lần thay đổi cuối, không phải lần mở cuối). Bấm một dòng thì mở file đó ngay trong tab này (tải lại trang, chờ các sửa đổi chưa được daemon xác nhận); nút mũi tên mở trong tab mới. Trình duyệt không cho chuyển sang một tab đã mở sẵn.
   - **New:** hộp thoại tạo diagram từ 8 template có sẵn của drawio (`apps/daemon/src/templates.ts`, tab chỉ gửi id), tên file và thư mục (mặc định là thư mục của diagram đang mở; gợi ý các thư mục đã biết, không có nút Browse vì trang web không đọc được đường dẫn thật). Daemon ghi file không nén, không bao giờ ghi đè (`wx`), tên phải là tên file `.drawio` trần.
   - Dữ liệu đến qua WS sync: daemon gửi `{t:"diagrams", open, recent, templates}` cho mọi tab khi tab mở hoặc đóng, ghi chú, request hay phiên bản thay đổi; tab gửi `{t:"create"}` và nhận `{t:"created"}`.
-- **Trạng thái giữ qua lần restart daemon:** ghi chú của agent, Activity và yêu cầu từ canvas lưu trong `~/.diagent/state/<hash>.json` (quyền `0600`, ghi atomic, gộp ghi 300 ms). Cookie phiên của tab lưu dạng sha256 trong `~/.diagent/run/sessions.json`, nên tab đang mở tự nối lại sau khi daemon restart.
+- **Trạng thái giữ qua lần restart daemon:** ghi chú của agent, Activity và yêu cầu từ canvas lưu trong `~/.pairdraw/state/<hash>.json` (quyền `0600`, ghi atomic, gộp ghi 300 ms). Cookie phiên của tab lưu dạng sha256 trong `~/.pairdraw/run/sessions.json`, nên tab đang mở tự nối lại sau khi daemon restart.
 - **Sửa offline và đua với tải lại file (quyết định 2026-12-12):**
   - Tab mất kết nối vẫn cho sửa. Tab giữ bản trang mà daemon xác nhận lần cuối; khi nối lại, phần sửa `diff(bản xác nhận, bản hiện tại)` được áp lên nội dung mới của daemon rồi gửi như một thay đổi thường. Engine vẫn thắng khi cùng thuộc tính bị sửa hai nơi. Cell mà daemon đã có (gửi ngay trước lúc mất mạng) không bị chèn lần hai.
   - File đổi trên đĩa (git checkout, editor khác) trong lúc engine còn thay đổi chưa lưu (sửa từ tab đang chờ lưu): engine không nạp đè mà gộp như drawio, áp `diff(bản đĩa cũ, bản đĩa mới)` lên trang hiện tại rồi lưu. Cả hai đều còn; cùng một thuộc tính thì bản trên đĩa thắng. Engine không có gì chưa lưu thì nạp lại toàn bộ như trước.
-- **Lịch sử phiên bản:** mỗi lần file trên đĩa đổi (patch của agent, tab lưu, chương trình khác ghi, khôi phục) daemon giữ một bản đầy đủ trong `~/.diagent/history/<hash>/` (ngoài repo của người dùng, tối đa 200 bản mỗi file), kèm tác giả (`disk`, `agent`, `tab`, `external`, `restore`), client MCP và tóm tắt. Bản 1 là nội dung lúc daemon thấy file lần đầu. `diff_versions` so theo ID cell bằng bộ đọc trang của drawio (thêm, xoá, đổi nhãn/style/cha/hai đầu/kích thước/đường đi, di chuyển). `restore_version` ghi lại bản cũ thành một bản mới.
-- **Không có lint tự động trong Diagent (quyết định 2026-12-12):** luật cố định về cách vẽ (chồng lấn, edge cắt node...) báo sai với nhiều sơ đồ hợp lệ, ví dụ region/VPC/AZ/subnet lồng nhau hay giao nhau trong AWS. Việc kiểm tra chất lượng chuyển sang plugin Claude Code dưới dạng skill: agent tự chụp ảnh, đọc spec và soi theo checklist của từng loại sơ đồ (mục 7). Bridge vẫn từ chối patch làm hỏng model (ID trùng, xoá cell gốc, edge trỏ sai) và rollback toàn bộ patch lỗi: đó là validate dữ liệu, không phải luật về cách vẽ.
+- **Lịch sử phiên bản:** mỗi lần file trên đĩa đổi (patch của agent, tab lưu, chương trình khác ghi, khôi phục) daemon giữ một bản đầy đủ trong `~/.pairdraw/history/<hash>/` (ngoài repo của người dùng, tối đa 200 bản mỗi file), kèm tác giả (`disk`, `agent`, `tab`, `external`, `restore`), client MCP và tóm tắt. Bản 1 là nội dung lúc daemon thấy file lần đầu. `diff_versions` so theo ID cell bằng bộ đọc trang của drawio (thêm, xoá, đổi nhãn/style/cha/hai đầu/kích thước/đường đi, di chuyển). `restore_version` ghi lại bản cũ thành một bản mới.
+- **Không có lint tự động trong Pairdraw (quyết định 2026-12-12):** luật cố định về cách vẽ (chồng lấn, edge cắt node...) báo sai với nhiều sơ đồ hợp lệ, ví dụ region/VPC/AZ/subnet lồng nhau hay giao nhau trong AWS. Việc kiểm tra chất lượng chuyển sang plugin Claude Code dưới dạng skill: agent tự chụp ảnh, đọc spec và soi theo checklist của từng loại sơ đồ (mục 7). Bridge vẫn từ chối patch làm hỏng model (ID trùng, xoá cell gốc, edge trỏ sai) và rollback toàn bộ patch lỗi: đó là validate dữ liệu, không phải luật về cách vẽ.
 - **App desktop (v2):** Electron chỉ bọc URL của tab editor, thêm liên kết loại file `.drawio`. Extension VS Code (v2) mở cùng URL trong webview.
 - **Bảo mật:**
   - MCP chạy stdio.
@@ -67,7 +67,7 @@ Trình duyệt (tab editor) <──WS──────────────�
 
 ### Layout (ELK)
 
-drawio v32.8 đã bỏ các layout kiểu cũ (`mxHierarchicalLayout`, `mxCompactTreeLayout`, `mxFastOrganicLayout`) và thay bằng ELK (elkjs, nằm sẵn trong `js/elk/`). Diagent dùng lại đúng các preset của drawio (`EditorUi.CSV_ELK_LAYOUTS`, `ElkLayout.MENU_PRESETS`) qua `graph.createLayouts`, không tự cấu hình ELK:
+drawio v32.8 đã bỏ các layout kiểu cũ (`mxHierarchicalLayout`, `mxCompactTreeLayout`, `mxFastOrganicLayout`) và thay bằng ELK (elkjs, nằm sẵn trong `js/elk/`). Pairdraw dùng lại đúng các preset của drawio (`EditorUi.CSV_ELK_LAYOUTS`, `ElkLayout.MENU_PRESETS`) qua `graph.createLayouts`, không tự cấu hình ELK:
 
 | Giá trị `algorithm` | Thuật toán | Dùng cho |
 |---|---|---|
@@ -101,7 +101,7 @@ drawio v32.8 đã bỏ các layout kiểu cũ (`mxHierarchicalLayout`, `mxCompac
 Folder hiện tại là root repo (monorepo pnpm).
 
 ```
-diagent/
+pairdraw/
   .claude-plugin/marketplace.json   # trỏ tới ./plugin, cài plugin thẳng từ repo
   docs/plan.md
   vendor/drawio/                    # git submodule, ghim tag
@@ -112,7 +112,7 @@ diagent/
     bridge/                         # bridge.js nạp vào trang drawio
     spec/                           # schema spec, patch op, issue (contract)
     mcp/                            # proxy stdio
-    cli/                            # bin diagent: mcp, open, render, diff
+    cli/                            # bin pairdraw: mcp, open, render, diff
   plugin/                           # Claude Code plugin (mục 7)
   test/fixtures/                    # sơ đồ mẫu cho e2e
   LICENSE, NOTICE
@@ -141,7 +141,7 @@ diagent/
 | Định dạng file | `.drawio` XML | Giữ + nâng cấp | Mặc định không nén, thứ tự thuộc tính cố định, diff trên Git đọc được |
 | Lưu trữ | Các dịch vụ cloud, browser | Bỏ, chỉ giữ file local | |
 | Cộng tác | P2PCollab, comment qua Drive | Bỏ P2P. Comment thì làm lại | Comment thành kênh chú thích giữa người và agent |
-| Lịch sử | Revision, backup `.bkp`, bản nháp | Giữ + nâng cấp | Dòng thời gian ghi rõ ai sửa (người hay agent), diff theo ngữ nghĩa, khôi phục được. Daemon lưu lịch sử ở `~/.diagent/history/` (mục 2) |
+| Lịch sử | Revision, backup `.bkp`, bản nháp | Giữ + nâng cấp | Dòng thời gian ghi rõ ai sửa (người hay agent), diff theo ngữ nghĩa, khôi phục được. Daemon lưu lịch sử ở `~/.pairdraw/history/` (mục 2) |
 | Tìm kiếm và lệnh | Find/replace, ô lệnh (`/`) | Giữ + nâng cấp | Thêm lệnh "Hỏi agent về vùng đang chọn" |
 | Template | Khoảng 17 MB | Rút gọn | Bộ nhỏ, làm ví dụ mẫu cho skill |
 | Plugin | anonymize, explore, tags, props, nextcloud, trello, replay... | Tắt mặc định | Giữ `anonymize` |
@@ -171,7 +171,7 @@ diagent/
 
 ## 6. Những chỗ thắng drawio chính thức
 
-| Khía cạnh | drawio-mcp chính thức | Diagent |
+| Khía cạnh | drawio-mcp chính thức | Pairdraw |
 |---|---|---|
 | Mô hình làm việc | Sinh một lần rồi mở ra | Đọc, sửa từng phần, tự kiểm tra, lặp lại, trên file đang mở |
 | Kiểm tra đúng sai | Chỉ có "repair pass" cho XML hỏng | Bridge validate từng patch + skill tự kiểm tra theo loại sơ đồ + agent reviewer |
@@ -199,7 +199,7 @@ Lõi cần đầu tư sâu: **vòng kiểm tra đúng sai và trải nghiệm s�
 
 ### Kiểm tra bằng skill, không bằng lint
 
-Diagent không có lint tự động. Agent tự kiểm tra theo vòng: `patch_diagram` → `screenshot` + `get_diagram` → soi theo checklist → sửa → `add_note` báo người dùng.
+Pairdraw không có lint tự động. Agent tự kiểm tra theo vòng: `patch_diagram` → `screenshot` + `get_diagram` → soi theo checklist → sửa → `add_note` báo người dùng.
 
 | Lớp | Ai làm | Kiểm tra gì |
 |---|---|---|
@@ -215,14 +215,14 @@ Skill ghi rõ những gì **không** phải lỗi: lồng trong boundary (region
 ```
 plugin/                       # marketplace ở .claude-plugin/marketplace.json của gốc repo
   .claude-plugin/plugin.json
-  .mcp.json                   # node ${CLAUDE_PLUGIN_ROOT}/server/diagent.mjs mcp: proxy stdio, tự khởi động daemon
+  .mcp.json                   # node ${CLAUDE_PLUGIN_ROOT}/server/pairdraw.mjs mcp: proxy stdio, tự khởi động daemon
   server/                     # bản build tự chứa: MCP proxy, daemon, bridge, tab editor
   package.json + lockfile     # playwright-core, Claude Code tự cài khi cài plugin
-  bin/diagent                 # CLI: open, doctor (bin/ có trên PATH của tool Bash)
+  bin/pairdraw                 # CLI: open, doctor (bin/ có trên PATH của tool Bash)
   skills/
     diagramming/SKILL.md      # quy trình: đọc → lập kế hoạch → patch → tự kiểm tra → sửa → add_note
     diagramming/kinds/        # flowchart.md, sequence.md, er.md, c4.md, aws.md, bpmn.md
-    review/SKILL.md           # /diagent:review
+    review/SKILL.md           # /pairdraw:review
   agents/diagram-reviewer.md  # chỉ đọc, dùng screenshot + get_diagram, chấm theo checklist
   hooks/hooks.json
 ```
@@ -233,10 +233,10 @@ Hook không chặn vì chất lượng sơ đồ, chỉ giữ hai việc:
 
 | Hook | Làm gì |
 |---|---|
-| `SessionStart` | Chỉ khi repo có `*.drawio` hoặc `.diagent/`: chèn vài dòng nhắc dùng skill `diagramming` và vòng tự kiểm tra |
+| `SessionStart` | Chỉ khi repo có `*.drawio` hoặc `.pairdraw/`: chèn vài dòng nhắc dùng skill `diagramming` và vòng tự kiểm tra |
 | `PreToolUse` cho `Write\|Edit\|MultiEdit\|NotebookEdit` trên `*.drawio`, và `Bash` có lệnh ghi vào `*.drawio` | Chặn sửa XML thô, hướng agent sang `patch_diagram` (tạo file mới cũng bằng `patch_diagram`) |
 
-**Quy ước riêng cho từng dự án:** để sau. Nếu cần, đặt trong `.diagent/` dưới dạng tài liệu skill đọc thêm (quy ước đặt tên, bộ icon), không phải luật chặn.
+**Quy ước riêng cho từng dự án:** để sau. Nếu cần, đặt trong `.pairdraw/` dưới dạng tài liệu skill đọc thêm (quy ước đặt tên, bộ icon), không phải luật chặn.
 
 ## 8. Phím tắt: học từ Excalidraw
 
@@ -297,21 +297,21 @@ Plugin cài từ marketplace được copy vào `~/.claude/plugins/cache/<market
 
 | Phần | Cách làm |
 |---|---|
-| Marketplace | `.claude-plugin/marketplace.json` ở gốc repo, tên `diagent`, một plugin `diagent` với `source: "./plugin"` |
+| Marketplace | `.claude-plugin/marketplace.json` ở gốc repo, tên `pairdraw`, một plugin `pairdraw` với `source: "./plugin"` |
 | Mã chạy | Bước build gộp MCP proxy, daemon, bridge và tab editor thành `plugin/server/` (JS thuần, không cần Node chạy được TypeScript). Bản build được commit để cài thẳng từ GitHub |
 | Thư viện native | `playwright-core` để ngoài bundle, ghim phiên bản chính xác trong `plugin/package.json` + `package-lock.json`: Claude Code tự cài khi cài plugin |
-| drawio webapp (138 MB) | Không đưa vào plugin. Lần chạy đầu daemon tải bản drawio đã ghim phiên bản và kiểm tra sha256, lưu vào `${CLAUDE_PLUGIN_DATA}` (giữ qua các lần update). Biến `DIAGENT_DRAWIO_DIR` cho phép dùng thư mục có sẵn (dev dùng `vendor/drawio`) |
+| drawio webapp (138 MB) | Không đưa vào plugin. Lần chạy đầu daemon tải bản drawio đã ghim phiên bản và kiểm tra sha256, lưu vào `${CLAUDE_PLUGIN_DATA}` (giữ qua các lần update). Biến `PAIRDRAW_DRAWIO_DIR` cho phép dùng thư mục có sẵn (dev dùng `vendor/drawio`) |
 | Chrome | Dùng Chrome đã cài. Không có thì báo lỗi rõ ràng kèm cách cài |
-| Lệnh cho người dùng | `bin/diagent` (có trên PATH của tool Bash): `open <file>`, `doctor` (kiểm tra Node, Chrome, drawio đã tải, daemon). Thêm skill `/diagent:doctor` |
+| Lệnh cho người dùng | `bin/pairdraw` (có trên PATH của tool Bash): `open <file>`, `doctor` (kiểm tra Node, Chrome, drawio đã tải, daemon). Thêm skill `/pairdraw:doctor` |
 
 **Cài đặt (người dùng):**
 
 ```
 claude plugin marketplace add phuquocchamp/diagent
-claude plugin install diagent@diagent
+claude plugin install pairdraw@pairdraw
 ```
 
-Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin install diagent@diagent`. Cập nhật: `claude plugin update diagent@diagent`. Gỡ: `claude plugin uninstall diagent@diagent`.
+Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin install pairdraw@pairdraw`. Cập nhật: `claude plugin update pairdraw@pairdraw`. Gỡ: `claude plugin uninstall pairdraw@pairdraw`.
 
 **Kiểm thử bản đóng gói (dev):**
 
@@ -319,7 +319,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 |---|---|
 | `pnpm build:plugin` | Build lại `plugin/server/`, CI báo lỗi nếu bản commit lệch với bản build |
 | `claude plugin validate . --strict` | Manifest của marketplace và plugin hợp lệ, cảnh báo cũng tính là lỗi |
-| `claude --plugin-dir ./plugin` | Chạy thử plugin trong một session, xem `/mcp` thấy `plugin:diagent:diagent` |
+| `claude --plugin-dir ./plugin` | Chạy thử plugin trong một session, xem `/mcp` thấy `plugin:pairdraw:pairdraw` |
 | `pnpm test:plugin-install` | Cài thật vào một thư mục cấu hình Claude tạm (marketplace add từ thư mục repo, install), rồi chạy MCP từ bản trong cache: tạo sơ đồ, patch, screenshot, mở editor. Bắt lỗi trỏ ra ngoài thư mục plugin |
 | `claude plugin eval plugin` | Eval: agent dùng plugin vẽ vài loại sơ đồ, chấm theo checklist (sau MVP) |
 
@@ -348,7 +348,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 - Mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí). License đã chốt: Apache-2.0 (file `LICENSE` ở gốc repo), marketplace ở `phuquocchamp/diagent` (2026-12-12).
 - Người dùng mục tiêu đầu tiên: dev dùng Claude Code viết tài liệu kiến trúc, hay rộng hơn.
 - Chromium: chỉ dùng Chrome đã cài, hay luôn tải bản riêng (khoảng 150 MB) để ổn định.
-- Lịch sử phiên bản: tạm đặt ở `~/.diagent/history/` (theo máy, không vào repo). Cần quyết định có thêm tuỳ chọn lưu trong repo (`.diagent/history/`) để commit hay không.
+- Lịch sử phiên bản: tạm đặt ở `~/.pairdraw/history/` (theo máy, không vào repo). Cần quyết định có thêm tuỳ chọn lưu trong repo (`.pairdraw/history/`) để commit hay không.
 
 ## Nguồn
 

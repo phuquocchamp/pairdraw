@@ -31,7 +31,7 @@ describe("disk change racing an unsaved tab edit", () => {
     const t = await openTab(browser, live.daemon, file);
     slowSave = 800;
     await t.page.evaluate(() => {
-      const g = (window as any).diagentSync.ui.editor.graph;
+      const g = (window as any).pairdrawSync.ui.editor.graph;
       g.model.setValue(g.model.getCell("a"), "Alpha (tab)");
     });
     await new Promise((r) => setTimeout(r, 300)); // the edit reached the engine; its save is waiting

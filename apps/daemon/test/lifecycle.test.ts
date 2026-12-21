@@ -66,7 +66,7 @@ describe("real daemon process leaves no Chrome behind", () => {
     const home = tempHome();
     child = spawn(process.execPath, [main], {
       stdio: "ignore",
-      env: { ...process.env, DIAGENT_HOME: home, DIAGENT_PORT: "0", ...extraEnv },
+      env: { ...process.env, PAIRDRAW_HOME: home, PAIRDRAW_PORT: "0", ...extraEnv },
     });
     expect(await until(() => existsSync(join(home, "run", "daemon.sock")))).toBe(true);
     const kids = descendants(child.pid!);
@@ -82,13 +82,13 @@ describe("real daemon process leaves no Chrome behind", () => {
   });
 
   it("idle shutdown", async () => {
-    const kids = await startReal({ DIAGENT_IDLE_MINUTES: "0.05" });
+    const kids = await startReal({ PAIRDRAW_IDLE_MINUTES: "0.05" });
     expect(await until(() => !alive(child!.pid!))).toBe(true);
     expect(await until(() => kids.every((p) => !alive(p)))).toBe(true);
   });
 
   it("fatal error", async () => {
-    const kids = await startReal({ DIAGENT_TEST_FATAL_MS: "200" });
+    const kids = await startReal({ PAIRDRAW_TEST_FATAL_MS: "200" });
     expect(await until(() => !alive(child!.pid!))).toBe(true);
     expect(await until(() => kids.every((p) => !alive(p)))).toBe(true);
   });

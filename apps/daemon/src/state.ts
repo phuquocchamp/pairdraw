@@ -17,7 +17,7 @@ export function createStateStore(dir: string, delayMs = 300) {
       renameSync(tmp, path);
     } catch (e) {
       try { unlinkSync(tmp); } catch {}
-      console.error(`diagent: cannot save state of ${file}: ${(e as Error).message}`);
+      console.error(`pairdraw: cannot save state of ${file}: ${(e as Error).message}`);
     }
   }
 

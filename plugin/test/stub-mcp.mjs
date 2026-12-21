@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const server = new McpServer({ name: "diagent", version: "0.0.1" });
+const server = new McpServer({ name: "pairdraw", version: "0.0.1" });
 
 server.registerTool(
   "patch_diagram",

@@ -2,11 +2,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // scripts/build-plugin.mjs replaces this expression with "1" (esbuild define), so the dev branch below is dead code in the bundle.
-export const BUNDLED = process.env.DIAGENT_BUNDLED === '1';
+export const BUNDLED = process.env.PAIRDRAW_BUNDLED === '1';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '../../..');
-// Bundled: plugin/server/diagent.mjs sits next to plugin/server/assets/. Dev: files stay where they are in the repo.
+// Bundled: plugin/server/pairdraw.mjs sits next to plugin/server/assets/. Dev: files stay where they are in the repo.
 const A = join(here, 'assets');
 
 export const assetPath = {

@@ -5,7 +5,7 @@
   // Page view and grid are saved in the file: diff them like the tab does (sync.js), not as drawio's per-user view state.
   EditorUi.prototype.viewStateProperties = Object.assign({}, EditorUi.prototype.viewStateProperties, { pageVisible: true, gridEnabled: true });
   var shadow = null;
-  function ui() { return window.__diagentUi; }
+  function ui() { return window.__pairdrawUi; }
   function snap() { return ui().clonePages(ui().pages); }
   function hash() { return ui().getHashValueForPages(ui().pages); }
 
@@ -19,7 +19,7 @@
     return { diff: mxUtils.isEmptyObject(diff) ? null : diff, hash: hash() };
   }
 
-  function snapshot() { return { xml: window.diagent.exportXml(), hash: hash() }; }
+  function snapshot() { return { xml: window.pairdraw.exportXml(), hash: hash() }; }
 
   // Applies a tab diff as a non-undoable patch, then reports the engine's resulting diff (engine wins conflicts).
   function applyDiff(diff) {
@@ -49,10 +49,10 @@
         return { merged: true };
       }
     }
-    window.diagent.loadXml(xml);
+    window.pairdraw.loadXml(xml);
     reset();
     return { merged: false };
   }
 
-  window.diagentSync = { reset: reset, take: take, snapshot: snapshot, applyDiff: applyDiff, load: load };
+  window.pairdrawSync = { reset: reset, take: take, snapshot: snapshot, applyDiff: applyDiff, load: load };
 })();

@@ -1,4 +1,4 @@
-// Token cost of reading and editing a diagram: Diagent's compact spec and patch versus the raw .drawio XML.
+// Token cost of reading and editing a diagram: Pairdraw's compact spec and patch versus the raw .drawio XML.
 // Counts with the real tokenizer through `claude -p` (usage of one call, minus a baseline call with the same flags).
 //   tsx scripts/measure-tokens.ts <out-dir> <file.drawio>...      (each file needs a node to hang the sample edit on)
 // Writes <out-dir>/tokens.json and prints a markdown table. Costs a few `claude -p` calls on the logged-in account.
@@ -44,7 +44,7 @@ function count(text: string): { min: number; max: number } {
 base = Array.from({ length: RUNS }, () => claudeTokens("x").tokens);
 
 const engine = await createEngine({ port: 0 });
-const work = mkdtempSync(join(tmpdir(), "diagent-tokens-"));
+const work = mkdtempSync(join(tmpdir(), "pairdraw-tokens-"));
 const rows: any[] = [];
 try {
   for (const src of files) {

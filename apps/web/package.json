@@ -1,9 +1,9 @@
 {
-  "name": "@diagent/web",
+  "name": "@pairdraw/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "test": "vitest run" },
-  "dependencies": { "@diagent/spec": "workspace:*" }
+  "dependencies": { "@pairdraw/spec": "workspace:*" }
 }

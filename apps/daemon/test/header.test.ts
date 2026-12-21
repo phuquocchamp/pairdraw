@@ -87,10 +87,10 @@ describe("header: file name, save state, notes badge", () => {
     expect(save!.y + save!.height).toBeLessThanOrEqual(tools!.y);
     expect(await page.locator(".dg-save").evaluate((e) => e.parentElement!.classList.contains("dg-right"))).toBe(true);
     // collapsed on open, and drawio's own expand (stored setting, leaving fullscreen) is overridden
-    await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
-    await page.evaluate(() => (window as any).diagentSync.ui.setCompactMode(false));
+    await until(() => page.evaluate(() => (window as any).pairdrawSync.ui.compactMode), (c) => c === true);
+    await page.evaluate(() => (window as any).pairdrawSync.ui.setCompactMode(false));
     await page.waitForTimeout(400);
-    expect(await page.evaluate(() => (window as any).diagentSync.ui.compactMode)).toBe(true);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.ui.compactMode)).toBe(true);
     expect(await page.locator(".geFilename").isVisible()).toBe(false);
     expect(await page.locator(".dg-save").isVisible()).toBe(true);
 
@@ -131,7 +131,7 @@ describe("header: file name, save state, notes badge", () => {
       await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 120 } });
     }
     // a click on the floating Rectangle button, then a drag on the canvas, draws a rectangle there
-    const before = await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
+    const before = await page.evaluate(() => { const g = (window as any).pairdrawSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
     await page.locator('.dg-tool[aria-label^="Rectangle"]').click();
     const c = await page.locator(".geDiagramContainer").boundingBox();
     const x = c!.x + c!.width / 2, y = c!.y + c!.height / 2 + 120;
@@ -139,7 +139,7 @@ describe("header: file name, save state, notes badge", () => {
     await page.mouse.down();
     await page.mouse.move(x + 160, y + 80, { steps: 6 });
     await page.mouse.up();
-    const after = await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
+    const after = await page.evaluate(() => { const g = (window as any).pairdrawSync.ui.editor.graph; return g.model.getChildCells(g.getDefaultParent()).length; });
     expect(after).toBe(before + 1);
     await context.close();
   });
@@ -151,8 +151,8 @@ describe("header: file name, save state, notes badge", () => {
     await page.evaluate(() => {
       const w = window as any;
       w.__states = [];
-      w.diagentSync.on("status", (s: string) => w.__states.push(s));
-      const g = w.diagentSync.ui.editor.graph;
+      w.pairdrawSync.on("status", (s: string) => w.__states.push(s));
+      const g = w.pairdrawSync.ui.editor.graph;
       g.model.setValue(g.model.getCell("c"), "Renamed");
     });
     await until(() => saveText(page), (t) => t === "Saved", 4000);
@@ -208,7 +208,7 @@ describe("header: file name, save state, notes badge", () => {
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
     await page.screenshot({ path: join(EVIDENCE, "notes-panel.png") });
     await rows.nth(0).click();
-    const sel: string[] = await page.evaluate(() => (window as any).diagentSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
+    const sel: string[] = await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
     expect(sel).toEqual(["a", "b"]);
     await page.keyboard.press("Escape");
     expect(await page.locator(".dg-panel").isHidden()).toBe(true);
@@ -269,7 +269,7 @@ describe("header: agent pill", () => {
     await done;
     await until(() => pill.getAttribute("data-state"), (s) => s === "online", 3000);
     expect(await pill.getAttribute("data-state")).toBe("online");
-    const hist: { state: string }[] = await page.evaluate(() => (window as any).diagentHeader.pillHistory);
+    const hist: { state: string }[] = await page.evaluate(() => (window as any).pairdrawHeader.pillHistory);
     expect(hist.map((h) => h.state)).toEqual(["offline", "online", "pulsing", "online"]);
 
     await until(() => pill.getAttribute("data-state"), (s) => s === "offline", 6000); // ttl 3 s

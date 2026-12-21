@@ -1,11 +1,11 @@
-// Keyboard presets for Diagent, appended to PreConfig.js (runs before app.min.js).
+// Keyboard presets for Pairdraw, appended to PreConfig.js (runs before app.min.js).
 //
 // ?keys=excalidraw (default) or ?keys=classic (drawio defaults, agent keys only).
 //
 // Config only (Editor.configure keyboardShortcuts, entries {keyCode, control, shift, alt, action}):
 //   every key binding below. EditorUi.installKeyboardShortcut resolves the action lazily when the
 //   key is pressed, so actions registered later at runtime are found. Exception: Tab (see below).
-// Runtime (ui.actions.addAction through Draw.loadPlugin): every diagent* action, because drawio
+// Runtime (ui.actions.addAction through Draw.loadPlugin): every pairdraw* action, because drawio
 //   has no tool lock, no shape cycling, no fit-all/fit-selection action without side effects,
 //   no zen mode, no line tool without arrowhead, no eraser and no agent actions.
 (function () {
@@ -13,26 +13,26 @@
 
   // Agent keys (plan section 8). Ctrl+K and Ctrl+Shift+L replace drawio's tags and layers. Ctrl+Shift+X toggles the Activity sidebar.
   var agentKeys = [
-    { keyCode: 'K', control: true, action: 'diagentAsk' },
-    { keyCode: 13, alt: true, action: 'diagentAccept' },
-    { keyCode: 8, alt: true, action: 'diagentReject' },
-    { keyCode: 221, action: 'diagentNextChange' }, // ]
-    { keyCode: 219, action: 'diagentPrevChange' }, // [
-    { keyCode: 'L', control: true, shift: true, action: 'diagentNotes' },
-    { keyCode: 'X', control: true, shift: true, action: 'diagentActivity' }, // free in drawio and in the presets
+    { keyCode: 'K', control: true, action: 'pairdrawAsk' },
+    { keyCode: 13, alt: true, action: 'pairdrawAccept' },
+    { keyCode: 8, alt: true, action: 'pairdrawReject' },
+    { keyCode: 221, action: 'pairdrawNextChange' }, // ]
+    { keyCode: 219, action: 'pairdrawPrevChange' }, // [
+    { keyCode: 'L', control: true, shift: true, action: 'pairdrawNotes' },
+    { keyCode: 'X', control: true, shift: true, action: 'pairdrawActivity' }, // free in drawio and in the presets
   ];
 
   // Tool keys: letter and number for each tool, as in Excalidraw.
   var toolKeys = [
-    ['V', '1', 'diagentToolSelect'],
-    ['R', '2', 'diagentToolRectangle'],
-    ['D', '3', 'diagentToolRhombus'],
-    ['O', '4', 'diagentToolEllipse'],
-    ['A', '5', 'diagentToolArrow'],
-    ['L', '6', 'diagentToolLine'],
-    ['P', '7', 'diagentToolFreehand'],
-    ['T', '8', 'diagentToolText'],
-    ['E', '0', 'diagentToolEraser'],
+    ['V', '1', 'pairdrawToolSelect'],
+    ['R', '2', 'pairdrawToolRectangle'],
+    ['D', '3', 'pairdrawToolRhombus'],
+    ['O', '4', 'pairdrawToolEllipse'],
+    ['A', '5', 'pairdrawToolArrow'],
+    ['L', '6', 'pairdrawToolLine'],
+    ['P', '7', 'pairdrawToolFreehand'],
+    ['T', '8', 'pairdrawToolText'],
+    ['E', '0', 'pairdrawToolEraser'],
   ];
 
   var excalidrawKeys = [];
@@ -41,11 +41,11 @@
     excalidrawKeys.push({ keyCode: t[1], action: t[2] });
   });
   excalidrawKeys.push(
-    { keyCode: 'H', action: 'diagentToolHand' },
-    { keyCode: 'Q', action: 'diagentToolLock' },
-    { keyCode: '1', shift: true, action: 'diagentFitAll' },
-    { keyCode: '2', shift: true, action: 'diagentFitSelection' },
-    { keyCode: 'Z', alt: true, action: 'diagentZen' },
+    { keyCode: 'H', action: 'pairdrawToolHand' },
+    { keyCode: 'Q', action: 'pairdrawToolLock' },
+    { keyCode: '1', shift: true, action: 'pairdrawFitAll' },
+    { keyCode: '2', shift: true, action: 'pairdrawFitSelection' },
+    { keyCode: 'Z', alt: true, action: 'pairdrawZen' },
     // drawio letters that now duplicate a tool (C edge, F ellipse, X freehand): unbind
     { keyCode: 'C', action: null },
     { keyCode: 'F', action: null },
@@ -60,13 +60,13 @@
     var actions = ui.actions;
     var SHAPES = ['rectangle', 'rhombus', 'ellipse'];
 
-    ui.diagentTool = 'select';
-    ui.diagentToolLock = false;
-    ui.diagentZen = false;
+    ui.pairdrawTool = 'select';
+    ui.pairdrawToolLock = false;
+    ui.pairdrawZen = false;
 
     function emit(name, detail) {
-      console.log('[diagent] ' + name, detail);
-      window.dispatchEvent(new CustomEvent('diagent:' + name, { detail: detail }));
+      console.log('[pairdraw] ' + name, detail);
+      window.dispatchEvent(new CustomEvent('pairdraw:' + name, { detail: detail }));
     }
 
     function leaveModes() {
@@ -78,8 +78,8 @@
     }
 
     function setTool(name) {
-      ui.diagentTool = name;
-      emit('tool', { tool: name, lock: ui.diagentToolLock });
+      ui.pairdrawTool = name;
+      emit('tool', { tool: name, lock: ui.pairdrawToolLock });
     }
 
     function insertAction(actionName) {
@@ -106,40 +106,40 @@
 
     // After one insert the tool goes back to select unless the lock (Q) is on.
     function finish(name) {
-      setTool(ui.diagentToolLock ? name : 'select');
+      setTool(ui.pairdrawToolLock ? name : 'select');
     }
 
     // Shape tools only arm, as in Excalidraw: a drag on the canvas draws the shape, a click inserts it
     // at its default size (drawHandler below), Enter inserts it at the view center.
-    actions.addAction('diagentToolSelect', function () { leaveModes(); setTool('select'); });
+    actions.addAction('pairdrawToolSelect', function () { leaveModes(); setTool('select'); });
     SHAPE_TOOLS.forEach(function (name) {
-      actions.addAction('diagentTool' + name.charAt(0).toUpperCase() + name.slice(1), function () {
+      actions.addAction('pairdrawTool' + name.charAt(0).toUpperCase() + name.slice(1), function () {
         leaveModes();
         setTool(name);
       });
     });
     // Text also only arms: a click inserts it there and edits its label, Enter at the view center.
-    actions.addAction('diagentToolText', function () { leaveModes(); setTool('text'); });
-    actions.addAction('diagentToolFreehand', function () {
+    actions.addAction('pairdrawToolText', function () { leaveModes(); setTool('text'); });
+    actions.addAction('pairdrawToolFreehand', function () {
       leaveModes();
       actions.get('insertFreehand').funct();
       setTool('freehand');
     });
-    actions.addAction('diagentToolHand', function () {
+    actions.addAction('pairdrawToolHand', function () {
       leaveModes();
       ui.setPanMode(true);
       setTool('hand');
     });
     // drawio has no eraser: this tool deletes the clicked cell (see click listener below)
-    actions.addAction('diagentToolEraser', function () { leaveModes(); setTool('eraser'); });
-    actions.addAction('diagentToolLock', function () {
-      ui.diagentToolLock = !ui.diagentToolLock;
-      emit('tool', { tool: ui.diagentTool, lock: ui.diagentToolLock });
+    actions.addAction('pairdrawToolEraser', function () { leaveModes(); setTool('eraser'); });
+    actions.addAction('pairdrawToolLock', function () {
+      ui.pairdrawToolLock = !ui.pairdrawToolLock;
+      emit('tool', { tool: ui.pairdrawTool, lock: ui.pairdrawToolLock });
     });
 
     graph.addListener(mxEvent.CLICK, function (sender, evt) {
       var cell = evt.getProperty('cell');
-      if (ui.diagentTool === 'eraser' && cell != null) graph.removeCells([cell]);
+      if (ui.pairdrawTool === 'eraser' && cell != null) graph.removeCells([cell]);
     });
 
     // Inserts with drawio's own action (its style and default size), then moves the new cell to the
@@ -207,7 +207,7 @@
 
     var drawHandler = {
       mouseDown: function (sender, me) {
-        var name = ui.diagentTool;
+        var name = ui.pairdrawTool;
         if (!(SHAPE_TOOLS.indexOf(name) >= 0 || name === 'text') || !graph.isEnabled() || graph.isEditing() ||
             !mxEvent.isLeftMouseButton(me.getEvent())) return;
         drag = { tool: name, x: me.getGraphX(), y: me.getGraphY(), start: graph.getPointForEvent(me.getEvent(), false), source: vertexAt(me), shape: null };
@@ -234,7 +234,7 @@
     // Enter inserts the armed shape at the view center and starts editing a vertex label (keyboard only use).
     // Escape disarms. Capture phase: drawio's own Enter and Escape handling runs after.
     document.addEventListener('keydown', function (evt) {
-      var name = ui.diagentTool;
+      var name = ui.pairdrawTool;
       if (evt.keyCode === 27) {
         endDrag();
         if (SHAPE_TOOLS.indexOf(name) >= 0 || name === 'text') setTool('select');
@@ -252,7 +252,7 @@
     var drawCss = document.createElement('style');
     drawCss.textContent = '.dg-drawing, .dg-drawing * { cursor: crosshair !important; }';
     document.head.appendChild(drawCss);
-    window.addEventListener('diagent:tool', function (e) {
+    window.addEventListener('pairdraw:tool', function (e) {
       graph.container.classList.toggle('dg-drawing', SHAPE_TOOLS.indexOf(e.detail.tool) >= 0 || e.detail.tool === 'text');
     });
 
@@ -275,8 +275,8 @@
         graph.model.endUpdate();
       }
     }
-    actions.addAction('diagentCycleShape', function () { cycle(1); });
-    actions.addAction('diagentCycleShapeBack', function () { cycle(-1); });
+    actions.addAction('pairdrawCycleShape', function () { cycle(1); });
+    actions.addAction('pairdrawCycleShapeBack', function () { cycle(-1); });
 
     // drawio only runs plain letter shortcuts with an empty selection (typing on a selected cell
     // edits its label, see the keyHandler.getFunction wrapper in diagramly/EditorUi.js). Excalidraw
@@ -310,35 +310,35 @@
       }, true);
     }
 
-    actions.addAction('diagentFitAll', function () {
+    actions.addAction('pairdrawFitAll', function () {
       ui.setFitWindowEnabled(false);
       ui.fitDiagramToWindow(null, null, false, true);
     });
-    actions.addAction('diagentFitSelection', function () {
+    actions.addAction('pairdrawFitSelection', function () {
       if (graph.isSelectionEmpty()) return;
       ui.setFitWindowEnabled(false);
       ui.fitDiagramToWindow(null, null, false, false);
     });
 
-    actions.addAction('diagentZen', function () {
-      ui.diagentZen = !ui.diagentZen;
-      ui.toggleFormatPanel(!ui.diagentZen);
-      ui.toggleShapesPanel(!ui.diagentZen);
-      emit('zen', { on: ui.diagentZen });
+    actions.addAction('pairdrawZen', function () {
+      ui.pairdrawZen = !ui.pairdrawZen;
+      ui.toggleFormatPanel(!ui.pairdrawZen);
+      ui.toggleShapesPanel(!ui.pairdrawZen);
+      emit('zen', { on: ui.pairdrawZen });
     });
 
     // Agent stubs: log and dispatch a CustomEvent for the host to handle
     [['Ask', 'ask'], ['Accept', 'accept'], ['Reject', 'reject'],
       ['NextChange', 'nextChange'], ['PrevChange', 'prevChange'], ['Notes', 'notes'], ['Activity', 'activity']
     ].forEach(function (a) {
-      actions.addAction('diagent' + a[0], function () {
+      actions.addAction('pairdraw' + a[0], function () {
         emit(a[1], { selection: graph.getSelectionCells().map(function (c) { return c.id; }) });
       });
     });
 
     moveZoom(ui);
 
-    // drawio shows the small checkbox-only More Shapes dialog when offline (always, in Diagent). The full
+    // drawio shows the small checkbox-only More Shapes dialog when offline (always, in Pairdraw). The full
     // dialog with previews needs no network either: its thumbnails ship with drawio.
     actions.get('shapes').funct = function () {
       var dlg = new MoreShapesDialog(ui, true);
@@ -347,26 +347,26 @@
     };
     if (preset === 'excalidraw') addToolGroup(ui);
 
-    window.diagentUi = ui;
+    window.pairdrawUi = ui;
   }
 
   // Tool group in the toolbar row, centered in the free space between drawio's buttons and the end group.
   // When the row is too narrow for all three, the group moves to the center of the menubar row instead.
   // Each button shows its number key as a badge (letter for hand and lock); the tooltip names both keys.
   var TOOLS = [
-    ['diagentToolLock', 'lock', 'Keep tool active', 'Q', null, 'M6.5 9V7a3.5 3.5 0 0 1 7 0v2 M5 9h10v8H5z'],
-    ['diagentToolHand', 'hand', 'Hand (pan)', 'H', null, 'M7 10V5.5a1.2 1.2 0 0 1 2.4 0V9 M9.4 9V4.5a1.2 1.2 0 0 1 2.4 0V9 M11.8 9V5.5a1.2 1.2 0 0 1 2.4 0V11c0 3-2 6-5 6-2.2 0-3.4-1.2-4.4-3L3.6 11.2a1.2 1.2 0 0 1 2-1.2L7 11.5'],
+    ['pairdrawToolLock', 'lock', 'Keep tool active', 'Q', null, 'M6.5 9V7a3.5 3.5 0 0 1 7 0v2 M5 9h10v8H5z'],
+    ['pairdrawToolHand', 'hand', 'Hand (pan)', 'H', null, 'M7 10V5.5a1.2 1.2 0 0 1 2.4 0V9 M9.4 9V4.5a1.2 1.2 0 0 1 2.4 0V9 M11.8 9V5.5a1.2 1.2 0 0 1 2.4 0V11c0 3-2 6-5 6-2.2 0-3.4-1.2-4.4-3L3.6 11.2a1.2 1.2 0 0 1 2-1.2L7 11.5'],
     null,
-    ['diagentToolSelect', 'select', 'Selection', 'V', '1', 'M5 3l10 6.5-4.3 1.1 2.6 4.8-1.8 1-2.6-4.8L5 15z'],
-    ['diagentToolRectangle', 'rectangle', 'Rectangle', 'R', '2', 'M6 5h8a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 6 5z'],
-    ['diagentToolRhombus', 'rhombus', 'Diamond', 'D', '3', 'M10 3l7 7-7 7-7-7z'],
-    ['diagentToolEllipse', 'ellipse', 'Ellipse', 'O', '4', 'M10 4.5c3.9 0 7 2.5 7 5.5s-3.1 5.5-7 5.5S3 13 3 10s3.1-5.5 7-5.5z'],
-    ['diagentToolArrow', 'arrow', 'Arrow', 'A', '5', 'M3.5 16.5L16 4 M9.5 4H16v6.5'],
-    ['diagentToolLine', 'line', 'Line', 'L', '6', 'M3.5 16.5L16.5 3.5'],
-    ['diagentToolFreehand', 'freehand', 'Draw', 'P', '7', 'M4 16l1-4 8.5-8.5 3 3L8 15z M11.5 5.5l3 3'],
-    ['diagentToolText', 'text', 'Text', 'T', '8', 'M4.5 4.5h11 M10 4.5V16 M7.5 16h5'],
+    ['pairdrawToolSelect', 'select', 'Selection', 'V', '1', 'M5 3l10 6.5-4.3 1.1 2.6 4.8-1.8 1-2.6-4.8L5 15z'],
+    ['pairdrawToolRectangle', 'rectangle', 'Rectangle', 'R', '2', 'M6 5h8a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 6 5z'],
+    ['pairdrawToolRhombus', 'rhombus', 'Diamond', 'D', '3', 'M10 3l7 7-7 7-7-7z'],
+    ['pairdrawToolEllipse', 'ellipse', 'Ellipse', 'O', '4', 'M10 4.5c3.9 0 7 2.5 7 5.5s-3.1 5.5-7 5.5S3 13 3 10s3.1-5.5 7-5.5z'],
+    ['pairdrawToolArrow', 'arrow', 'Arrow', 'A', '5', 'M3.5 16.5L16 4 M9.5 4H16v6.5'],
+    ['pairdrawToolLine', 'line', 'Line', 'L', '6', 'M3.5 16.5L16.5 3.5'],
+    ['pairdrawToolFreehand', 'freehand', 'Draw', 'P', '7', 'M4 16l1-4 8.5-8.5 3 3L8 15z M11.5 5.5l3 3'],
+    ['pairdrawToolText', 'text', 'Text', 'T', '8', 'M4.5 4.5h11 M10 4.5V16 M7.5 16h5'],
     null,
-    ['diagentToolEraser', 'eraser', 'Eraser', 'E', '0', 'M8 16.5h8.5 M3.8 11.7l7.5-7.5a1.5 1.5 0 0 1 2.1 0l2.4 2.4a1.5 1.5 0 0 1 0 2.1l-7.5 7.5H6.6l-2.8-2.8a1.2 1.2 0 0 1 0-1.7z'],
+    ['pairdrawToolEraser', 'eraser', 'Eraser', 'E', '0', 'M8 16.5h8.5 M3.8 11.7l7.5-7.5a1.5 1.5 0 0 1 2.1 0l2.4 2.4a1.5 1.5 0 0 1 0 2.1l-7.5 7.5H6.6l-2.8-2.8a1.2 1.2 0 0 1 0-1.7z'],
   ];
 
   var TOOL_CSS = [
@@ -445,11 +445,11 @@
 
     function render() {
       Object.keys(buttons).forEach(function (name) {
-        var on = name === 'lock' ? ui.diagentToolLock : ui.diagentTool === name;
+        var on = name === 'lock' ? ui.pairdrawToolLock : ui.pairdrawTool === name;
         buttons[name].setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     }
-    window.addEventListener('diagent:tool', render);
+    window.addEventListener('pairdraw:tool', render);
     render();
 
     // drawio may rebuild the toolbar: keep the group between the main buttons and the end group.
@@ -463,7 +463,7 @@
     }
     function place() {
       // header.js floats the group on the canvas when the toolbar row has nothing else (tab editor)
-      if (ui.diagentToolsFloat) {
+      if (ui.pairdrawToolsFloat) {
         wrap.classList.remove('dg-tools-up');
         wrap.classList.add('dg-tools-float');
         var editor = ui.diagramContainer.parentNode;
@@ -485,7 +485,7 @@
       }
     }
     place();
-    ui.diagentPlaceTools = place;
+    ui.pairdrawPlaceTools = place;
     new MutationObserver(place).observe(ui.toolbarContainer, { childList: true });
     // the window and the end group (save state, agent pill) change width
     var resize = new ResizeObserver(place);
@@ -548,5 +548,5 @@
     };
   }
 
-  window.diagentOnUi(register);
+  window.pairdrawOnUi(register);
 })();

@@ -1,10 +1,10 @@
 {
-  "name": "diagent",
-  "owner": { "name": "Diagent" },
-  "description": "Marketplace of the Diagent Claude Code plugin",
+  "name": "pairdraw",
+  "owner": { "name": "Pairdraw" },
+  "description": "Marketplace of the Pairdraw Claude Code plugin",
   "plugins": [
     {
-      "name": "diagent",
+      "name": "pairdraw",
       "source": "./plugin",
       "description": "Agent-first drawio diagramming: MCP tools, a raw-edit guard, self-check skills and a reviewer agent",
       "version": "0.1.0",

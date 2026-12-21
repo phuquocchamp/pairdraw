@@ -35,25 +35,25 @@ export async function openTab(browser: Browser, daemon: Daemon, file: string, sc
   const page = await context.newPage();
   await page.goto(daemon.openUrl(file));
   if (scheme === "dark") await page.goto(`${page.url()}&dark=1`); // drawio's own switch; the cookie is already set
-  await page.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
+  await page.waitForFunction(() => (window as any).pairdrawSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
   return { context, page };
 }
 
 export const cellsOf = (page: Page) =>
   page.evaluate(() => {
-    const m = (window as any).diagentSync.ui.editor.graph.model;
+    const m = (window as any).pairdrawSync.ui.editor.graph.model;
     return Object.values(m.cells as Record<string, any>)
       .filter((c: any) => c.id !== "0" && c.id !== "1")
       .map((c: any) => ({ id: c.id, value: typeof c.value === "string" ? c.value : (c.value?.getAttribute?.("label") ?? ""), x: c.geometry?.x ?? null, y: c.geometry?.y ?? null }))
       .sort((a: any, b: any) => (a.id < b.id ? -1 : 1));
   });
 
-export const tabHash = (page: Page): Promise<string> => page.evaluate(() => (window as any).diagentSync.hash());
+export const tabHash = (page: Page): Promise<string> => page.evaluate(() => (window as any).pairdrawSync.hash());
 
 // Page coordinates of a cell's center.
 export const center = (page: Page, id: string) =>
   page.evaluate((cid) => {
-    const g = (window as any).diagentSync.ui.editor.graph;
+    const g = (window as any).pairdrawSync.ui.editor.graph;
     const st = g.view.getState(g.model.getCell(cid));
     const r = g.container.getBoundingClientRect();
     return { x: r.left + st.getCenterX() - g.container.scrollLeft, y: r.top + st.getCenterY() - g.container.scrollTop };

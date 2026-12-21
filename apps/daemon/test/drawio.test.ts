@@ -45,12 +45,12 @@ beforeEach(async () => {
   server = createServer((_, res) => res.end(body));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as any).port}/draw.war`;
-  process.env.DIAGENT_DRAWIO_URL = url;
-  process.env.DIAGENT_DRAWIO_SHA256 = sha(WAR);
+  process.env.PAIRDRAW_DRAWIO_URL = url;
+  process.env.PAIRDRAW_DRAWIO_SHA256 = sha(WAR);
 });
 afterEach(async () => {
-  delete process.env.DIAGENT_DRAWIO_URL;
-  delete process.env.DIAGENT_DRAWIO_SHA256;
+  delete process.env.PAIRDRAW_DRAWIO_URL;
+  delete process.env.PAIRDRAW_DRAWIO_SHA256;
   await new Promise((r) => server.close(r));
   rmSync(dir, { recursive: true, force: true });
 });
@@ -82,7 +82,7 @@ describe("drawio download", () => {
   });
 
   it("a wrong sha256 is refused and nothing is installed", async () => {
-    process.env.DIAGENT_DRAWIO_SHA256 = "0".repeat(64);
+    process.env.PAIRDRAW_DRAWIO_SHA256 = "0".repeat(64);
     const dest = join(dir, "drawio", "32.8.3");
     await expect(installDrawio(dest)).rejects.toThrow(/sha256 mismatch/);
     expect(existsSync(dest)).toBe(false);
@@ -90,10 +90,10 @@ describe("drawio download", () => {
   });
 
   it("offline gives an actionable message", async () => {
-    process.env.DIAGENT_DRAWIO_URL = "http://127.0.0.1:1/draw.war";
+    process.env.PAIRDRAW_DRAWIO_URL = "http://127.0.0.1:1/draw.war";
     const err = await installDrawio(join(dir, "drawio", "32.8.3")).catch((e) => e);
     expect(err).toBeInstanceOf(DrawioError);
-    expect(err.message).toMatch(/Cannot download draw\.io 32\.8\.3.*DIAGENT_DRAWIO_DIR/);
+    expect(err.message).toMatch(/Cannot download draw\.io 32\.8\.3.*PAIRDRAW_DRAWIO_DIR/);
   });
 
   it("an HTTP error is reported with its status", async () => {

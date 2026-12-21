@@ -19,7 +19,7 @@ export function findChrome(): string | null {
 }
 
 export const CHROME_HELP =
-  "Google Chrome was not found. Diagent renders diagrams with the Chrome you already have installed. " +
+  "Google Chrome was not found. Pairdraw renders diagrams with the Chrome you already have installed. " +
   "Install it from https://www.google.com/chrome/ (macOS: brew install --cask google-chrome; Debian/Ubuntu: install the .deb from that page) and retry.";
 
 // Turns a browser launch failure into a message a user can act on; other errors pass through.

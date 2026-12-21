@@ -58,9 +58,9 @@ describe("requests from the canvas", () => {
     expect((await tool("get_requests", { file })).requests).toEqual([]); // taken
     expect((await tool("get_requests", {})).requests).toEqual([]);
 
-    await until(() => page.evaluate(() => (window as any).diagentSync.requests[0]?.status), (s) => s === "taken");
+    await until(() => page.evaluate(() => (window as any).pairdrawSync.requests[0]?.status), (s) => s === "taken");
     await tool("add_note", { file, text: "Split into a1 and a2", ids: ["a"], request: got.requests[0].id });
-    await until(() => page.evaluate(() => (window as any).diagentSync.requests[0]?.status), (s) => s === "done");
+    await until(() => page.evaluate(() => (window as any).pairdrawSync.requests[0]?.status), (s) => s === "done");
     await page.keyboard.press("ControlOrMeta+k");
     expect(await page.locator(".dg-ask-item").first().innerText()).toMatch(/^Done\s+Split this into two services$/);
     await page.keyboard.press("Escape");

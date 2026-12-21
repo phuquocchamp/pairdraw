@@ -1,6 +1,6 @@
 {
-  "name": "Diagent",
-  "short_name": "Diagent",
+  "name": "Pairdraw",
+  "short_name": "Pairdraw",
   "description": "Local diagram editor for agents and humans",
   "icons": [
     { "src": "/brand/png/icon-192.png", "type": "image/png", "sizes": "192x192" },

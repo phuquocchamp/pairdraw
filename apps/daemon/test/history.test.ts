@@ -48,7 +48,7 @@ describe("version history", () => {
 
     const t = await openTab(browser, live.daemon, file);
     await t.page.evaluate(() => {
-      const g = (window as any).diagentSync.ui.editor.graph;
+      const g = (window as any).pairdrawSync.ui.editor.graph;
       g.model.setValue(g.model.getCell("a"), "Alpha API");
       g.moveCells([g.model.getCell("b")], 0, 100);
     });

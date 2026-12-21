@@ -2,7 +2,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const BASE = `http://127.0.0.1:${process.env.DIAGENT_WEB_PORT ?? 4803}`;
+export const BASE = `http://127.0.0.1:${process.env.PAIRDRAW_WEB_PORT ?? 4803}`;
 export const EVIDENCE = fileURLToPath(new URL('../../../evidence/T3-editor/', import.meta.url));
 mkdirSync(EVIDENCE, { recursive: true });
 
@@ -23,7 +23,7 @@ export async function load(browser: Browser, query = ''): Promise<Loaded> {
   context.on('request', (r) => requests.push(r.url()));
   const page = await context.newPage();
   await page.goto(`${BASE}/${query}`);
-  await page.waitForFunction(() => (window as any).diagentUi?.editor?.graph != null, null, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as any).pairdrawUi?.editor?.graph != null, null, { timeout: 30_000 });
   await page.waitForTimeout(1500);
   return { context, page, requests };
 }
@@ -51,7 +51,7 @@ export interface Cell { id: string; style: string; shape: string | null; edge: b
 // Graph state for assertions. Cells are described by id, style, computed shape and edge flag.
 export const cells = (page: Page): Promise<Cell[]> =>
   page.evaluate(() => {
-    const g = (window as any).diagentUi.editor.graph;
+    const g = (window as any).pairdrawUi.editor.graph;
     return g.model.getChildCells(g.getDefaultParent()).map((c: any) => ({
       id: c.id as string,
       style: (c.style ?? '') as string,
@@ -63,7 +63,7 @@ export const cells = (page: Page): Promise<Cell[]> =>
 
 export const selection = (page: Page) =>
   page.evaluate(() => {
-    const g = (window as any).diagentUi.editor.graph;
+    const g = (window as any).pairdrawUi.editor.graph;
     return g.getSelectionCells().map((c: any) => ({
       id: c.id as string,
       style: (c.style ?? '') as string,
@@ -73,12 +73,12 @@ export const selection = (page: Page) =>
   });
 
 export const tool = (page: Page): Promise<string> =>
-  page.evaluate(() => (window as any).diagentUi.diagentTool);
+  page.evaluate(() => (window as any).pairdrawUi.pairdrawTool);
 
 // Page coordinates of a cell's center.
 export const center = (page: Page, id: string) =>
   page.evaluate((cid) => {
-    const g = (window as any).diagentUi.editor.graph;
+    const g = (window as any).pairdrawUi.editor.graph;
     const st = g.view.getState(g.model.getCell(cid));
     const r = g.container.getBoundingClientRect();
     return { x: r.left + st.getCenterX() - g.container.scrollLeft, y: r.top + st.getCenterY() - g.container.scrollTop };
@@ -87,15 +87,15 @@ export const center = (page: Page, id: string) =>
 // Back to a known state: lock off, select tool, empty diagram, zoom 100%, canvas focused.
 export async function reset(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const ui = (window as any).diagentUi;
+    const ui = (window as any).pairdrawUi;
     const g = ui.editor.graph;
     if (g.isEditing()) g.stopEditing(true);
-    ui.diagentToolLock = false;
-    ui.actions.get('diagentToolSelect').funct();
+    ui.pairdrawToolLock = false;
+    ui.actions.get('pairdrawToolSelect').funct();
     g.removeCells(g.model.getChildCells(g.getDefaultParent()));
     g.clearSelection();
     g.zoomTo(1);
-    if (ui.diagentZen) ui.actions.get('diagentZen').funct();
+    if (ui.pairdrawZen) ui.actions.get('pairdrawZen').funct();
   });
   await page.waitForTimeout(700);
   await page.mouse.click(700, 400);

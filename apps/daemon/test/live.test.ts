@@ -44,7 +44,7 @@ describe("live sync", () => {
     writeFileSync(file, BASE_XML(node("mine", "mine", 40, 40)));
     const { page, context } = await openTab(browser, live.daemon, file);
     expect((await cellsOf(page)).map((c) => c.id)).toEqual(["mine"]);
-    const before = await page.evaluate(() => (window as any).diagentSync.undoSize());
+    const before = await page.evaluate(() => (window as any).pairdrawSync.undoSize());
     const t0 = Date.now();
     const res: any = await patch(file, [
       { op: "addNode", id: "a", label: "Alpha" },
@@ -56,7 +56,7 @@ describe("live sync", () => {
     const ms = Date.now() - t0;
     expect(seen.map((c) => c.id)).toEqual(["a", "b", "e", "mine"]);
     expect(ms).toBeLessThan(1000);
-    const after = await page.evaluate(() => (window as any).diagentSync.undoSize());
+    const after = await page.evaluate(() => (window as any).pairdrawSync.undoSize());
     expect(after.size).toBe(before.size + 1);
     await page.mouse.click(700, 500);
     await page.keyboard.press("ControlOrMeta+z");
@@ -71,7 +71,7 @@ describe("live sync", () => {
     const file = join(dir, "edit.drawio");
     writeFileSync(file, BASE_XML(node("n1", "Start", 200, 200)));
     const { page, context } = await openTab(browser, live.daemon, file);
-    const undo0 = await page.evaluate(() => (window as any).diagentSync.undoSize().size);
+    const undo0 = await page.evaluate(() => (window as any).pairdrawSync.undoSize().size);
     const c = await center(page, "n1");
     await page.mouse.move(c.x, c.y);
     await page.mouse.down();
@@ -81,7 +81,7 @@ describe("live sync", () => {
     await until(() => engineSpec(file), (s) => (s.pages[0].nodes[0]?.geometry?.x ?? 200) > 250, 10_000);
     await page.keyboard.press("F2");
     // the in-place editor exists and has focus before anything is typed
-    await until(() => page.evaluate(() => (window as any).diagentSync.ui.editor.graph.isEditing() && document.activeElement?.classList.contains("mxCellEditor")), (v) => v === true, 5000);
+    await until(() => page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.isEditing() && document.activeElement?.classList.contains("mxCellEditor")), (v) => v === true, 5000);
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Browser");
     await until(() => page.evaluate(() => document.querySelector(".mxCellEditor")?.textContent), (t) => t === "Browser", 5000);
@@ -96,8 +96,8 @@ describe("live sync", () => {
     await until(async () => (await tabHash(page)) === (await engineHash()), (v) => v, 5000);
     expect(await tabHash(page)).toBe(await engineHash());
     // the engine's answer to my own edits must not add undo steps: one drag + one relabel = 2
-    expect((await page.evaluate(() => (window as any).diagentSync.undoSize().size)) - undo0).toBe(2);
-    expect(await page.evaluate(() => (window as any).diagentSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
+    expect((await page.evaluate(() => (window as any).pairdrawSync.undoSize().size)) - undo0).toBe(2);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
     await context.close();
   });
 
@@ -107,9 +107,9 @@ describe("live sync", () => {
     const t1 = await openTab(browser, live.daemon, file);
     const t2 = await openTab(browser, live.daemon, file);
     const setLabel = (p: typeof t1.page, id: string, v: string) =>
-      p.evaluate(([i, val]) => { const g = (window as any).diagentSync.ui.editor.graph; g.model.setValue(g.model.getCell(i), val); }, [id, v]);
+      p.evaluate(([i, val]) => { const g = (window as any).pairdrawSync.ui.editor.graph; g.model.setValue(g.model.getCell(i), val); }, [id, v]);
     const move = (p: typeof t1.page, id: string, x: number) =>
-      p.evaluate(([i, nx]) => { const g = (window as any).diagentSync.ui.editor.graph; const c = g.model.getCell(i); const geo = c.geometry.clone(); geo.x = nx; g.model.setGeometry(c, geo); }, [id, x] as [string, number]);
+      p.evaluate(([i, nx]) => { const g = (window as any).pairdrawSync.ui.editor.graph; const c = g.model.getCell(i); const geo = c.geometry.clone(); geo.x = nx; g.model.setGeometry(c, geo); }, [id, x] as [string, number]);
     // different cells
     await Promise.all([setLabel(t1.page, "a", "from-1"), move(t2.page, "b", 500)]);
     // same property of the same cell, at the same time
@@ -133,16 +133,16 @@ describe("live sync", () => {
     const file = join(dir, "view.drawio");
     writeFileSync(file, BASE_XML(node("a", "A", 40, 40)));
     const t1 = await openTab(browser, live.daemon, file);
-    const view = (p: typeof t1.page) => p.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return { page: g.pageVisible, grid: g.isGridEnabled() }; });
+    const view = (p: typeof t1.page) => p.evaluate(() => { const g = (window as any).pairdrawSync.ui.editor.graph; return { page: g.pageVisible, grid: g.isGridEnabled() }; });
     expect(await view(t1.page)).toEqual({ page: true, grid: true });
-    await t1.page.evaluate(() => { const a = (window as any).diagentSync.ui.actions; a.get("pageView").funct(); a.get("grid").funct(); });
+    await t1.page.evaluate(() => { const a = (window as any).pairdrawSync.ui.actions; a.get("pageView").funct(); a.get("grid").funct(); });
     const onDisk = await until(() => readFileSync(file, "utf8"), (x) => x.includes('page="0"') && x.includes('grid="0"'), 5000);
     expect(onDisk).toContain('page="0"');
     expect(onDisk).toContain('grid="0"');
     await t1.context.close();
     const t2 = await openTab(browser, live.daemon, file);
     expect(await view(t2.page)).toEqual({ page: false, grid: false });
-    expect(await t2.page.evaluate(() => (window as any).diagentSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
+    expect(await t2.page.evaluate(() => (window as any).pairdrawSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
     await t2.context.close();
   });
 
@@ -185,10 +185,10 @@ describe("auth", () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto(`${base()}/index.html?file=${encodeURIComponent(file)}`);
-    await page.waitForFunction(() => (window as any).diagentSync?.ui?.editor, null, { timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).pairdrawSync?.ui?.editor, null, { timeout: 30_000 });
     await page.waitForTimeout(1500);
-    expect(await page.evaluate(() => (window as any).diagentSync.status)).toBe("offline");
-    expect(await page.evaluate(() => (window as any).diagentSync.stats.fulls)).toBe(0);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.status)).toBe("offline");
+    expect(await page.evaluate(() => (window as any).pairdrawSync.stats.fulls)).toBe(0);
     await ctx.close();
 
     const url = live.daemon.openUrl(file);
@@ -228,7 +228,7 @@ describe("perf", () => {
     const { page, context } = await openTab(browser, live.daemon, file);
     expect((await cellsOf(page)).length).toBe(500);
     const samples: number[] = await page.evaluate(async () => {
-      const S = (window as any).diagentSync;
+      const S = (window as any).pairdrawSync;
       const g = S.ui.editor.graph;
       const out: number[] = [];
       for (let i = 0; i < 30; i++) {

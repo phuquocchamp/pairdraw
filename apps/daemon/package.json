@@ -1,5 +1,5 @@
 {
-  "name": "@diagent/daemon",
+  "name": "@pairdraw/daemon",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@diagent/spec": "workspace:*",
-    "@diagent/bridge": "workspace:*"
+    "@pairdraw/spec": "workspace:*",
+    "@pairdraw/bridge": "workspace:*"
   }
 }

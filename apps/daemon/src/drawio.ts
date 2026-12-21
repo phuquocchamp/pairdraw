@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { BUNDLED, DEV_WEBAPP } from "../../web/src/assets.ts";
+import { defaultHome } from "./paths.ts";
 
 // The drawio release this build was tested with. Upgrading drawio means changing all three values (see docs/plan.md section 9).
 export const DRAWIO_VERSION = "32.8.3";
@@ -14,11 +14,11 @@ const DRAWIO_BYTES = 54_537_157;
 export class DrawioError extends Error {}
 
 export function dataDir(): string {
-  return process.env.DIAGENT_DATA ?? process.env.DIAGENT_HOME ?? join(homedir(), ".diagent");
+  return process.env.PAIRDRAW_DATA ?? defaultHome();
 }
 export const drawioDir = (data = dataDir()) => join(data, "drawio", DRAWIO_VERSION);
 
-// DIAGENT_DRAWIO_DIR may name the drawio checkout (vendor/drawio) or the webapp folder itself.
+// PAIRDRAW_DRAWIO_DIR may name the drawio checkout (vendor/drawio) or the webapp folder itself.
 export function webappOf(dir: string): string | null {
   for (const d of [join(dir, "src/main/webapp"), dir]) if (existsSync(join(d, "index.html"))) return d;
   return null;
@@ -122,8 +122,8 @@ export async function installDrawio(dest: string, onProgress: (msg: string) => v
     if (isReady(dest)) return;
     rmSync(tmp, { recursive: true, force: true });
     mkdirSync(tmp, { recursive: true });
-    const url = process.env.DIAGENT_DRAWIO_URL ?? DRAWIO_URL;
-    const sha = process.env.DIAGENT_DRAWIO_SHA256 ?? DRAWIO_SHA256;
+    const url = process.env.PAIRDRAW_DRAWIO_URL ?? DRAWIO_URL;
+    const sha = process.env.PAIRDRAW_DRAWIO_SHA256 ?? DRAWIO_SHA256;
     onProgress(`downloading draw.io ${DRAWIO_VERSION} (about 55 MB, first run only)`);
     try {
       await download(url, join(tmp, "draw.war"), sha, onProgress);
@@ -131,8 +131,8 @@ export async function installDrawio(dest: string, onProgress: (msg: string) => v
       if (e instanceof DrawioError) throw e;
       const why = e?.name === "AbortError" ? "the connection stalled for 30 seconds" : (e?.cause?.code ?? e?.cause?.errors?.[0]?.code ?? e?.message ?? String(e));
       throw new DrawioError(
-        `Cannot download draw.io ${DRAWIO_VERSION} from ${url} (${why}). Diagent needs it once, on first run. ` +
-          `Check your internet connection and try again. Offline: download that file elsewhere, unzip it, and set DIAGENT_DRAWIO_DIR to the unzipped folder.`,
+        `Cannot download draw.io ${DRAWIO_VERSION} from ${url} (${why}). Pairdraw needs it once, on first run. ` +
+          `Check your internet connection and try again. Offline: download that file elsewhere, unzip it, and set PAIRDRAW_DRAWIO_DIR to the unzipped folder.`,
       );
     }
     onProgress(`unpacking draw.io ${DRAWIO_VERSION}`);
@@ -147,12 +147,12 @@ export async function installDrawio(dest: string, onProgress: (msg: string) => v
   }
 }
 
-// Folder to serve drawio from: DIAGENT_DRAWIO_DIR, else vendor/drawio when running from the repo, else the pinned download.
+// Folder to serve drawio from: PAIRDRAW_DRAWIO_DIR, else vendor/drawio when running from the repo, else the pinned download.
 export async function resolveDrawio(onProgress?: (msg: string) => void): Promise<string> {
-  const env = process.env.DIAGENT_DRAWIO_DIR;
+  const env = process.env.PAIRDRAW_DRAWIO_DIR;
   if (env) {
     const dir = webappOf(resolve(env));
-    if (!dir) throw new DrawioError(`DIAGENT_DRAWIO_DIR=${env} has no index.html (neither in it nor in src/main/webapp)`);
+    if (!dir) throw new DrawioError(`PAIRDRAW_DRAWIO_DIR=${env} has no index.html (neither in it nor in src/main/webapp)`);
     return dir;
   }
   if (!BUNDLED) return DEV_WEBAPP;

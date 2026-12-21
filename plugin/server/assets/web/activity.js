@@ -1,11 +1,11 @@
 // Activity sidebar of the tab editor (appended to PreConfig.js after header.js; runtime only, vendor/drawio is untouched).
 // A tab of drawio's format panel, after Diagram/Style (or Style/Text/Arrange). drawio rebuilds those tabs on every
 // selection change, so Format.immediateRefresh is wrapped to add the tab again and re-attach the same panel node.
-// Toggle: the tab itself or Cmd/Ctrl+Shift+X (keys.js diagentActivity). Also makes the format panel resizable.
+// Toggle: the tab itself or Cmd/Ctrl+Shift+X (keys.js pairdrawActivity). Also makes the format panel resizable.
 // Entries come from the daemon (sync.js S.activity) and are agent supplied: everything is set with textContent.
 (function () {
-  if (!window.diagentSync || !window.diagentHeader) return;
-  var S = window.diagentSync;
+  if (!window.pairdrawSync || !window.pairdrawHeader) return;
+  var S = window.pairdrawSync;
   var READS = { get_diagram: true, screenshot: true, get_selection: true, export_diagram: true, list_versions: true, diff_versions: true };
   var RED = 'light-dark(#d13438, #f1707b)';
   var MUTED = 'light-dark(var(--secondary-text-color), var(--dark-secondary-text-color))';
@@ -57,7 +57,7 @@
   }
   function dur(ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; }
 
-  window.diagentOnUi(function (ui) {
+  window.pairdrawOnUi(function (ui) {
     var style = el('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -197,12 +197,12 @@
       reads.setAttribute('aria-pressed', hideReads ? 'true' : 'false');
       render();
     });
-    window.addEventListener('diagent:activity', function () { toggle(!actOpen); });
+    window.addEventListener('pairdraw:activity', function () { toggle(!actOpen); });
     S.on('activity', render);
 
     // Format panel splitter: drag its left edge, double-click for the default 240px. The width is kept per browser.
     var grid = ui.formatContainer.parentNode; // .geEditor, the CSS grid
-    var KEY = 'diagent.formatWidth', MIN = 240;
+    var KEY = 'pairdraw.formatWidth', MIN = 240;
     var split = el('div', 'dg-fmt-split');
     split.setAttribute('role', 'separator');
     split.setAttribute('aria-orientation', 'vertical');

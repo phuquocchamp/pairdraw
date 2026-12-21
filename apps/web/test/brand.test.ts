@@ -37,9 +37,9 @@ const surface = (page: Page): Promise<string[]> =>
 const offenders = async (page: Page) => (await surface(page)).filter((t) => BANNED.test(t));
 
 describe('branding', () => {
-  it('title, logo, splash and links carry the Diagent brand', async () => {
+  it('title, logo, splash and links carry the Pairdraw brand', async () => {
     const { context, page } = await load(browser);
-    expect(await page.title()).toContain('Diagent');
+    expect(await page.title()).toContain('Pairdraw');
     expect(await offenders(page)).toEqual([]);
 
     const logo = await page.evaluate(() => {
@@ -50,7 +50,7 @@ describe('branding', () => {
     expect(logo.bg).toContain('/brand/svg/mark.svg'); // light UI
     expect(logo.color).not.toBe('rgb(240, 135, 5)'); // drawio orange tile is gone
     expect(logo.size).toBe('24px 24px'); // >= 24 px, so mark.svg and not icon-small
-    expect(logo.label).toBe('Diagent');
+    expect(logo.label).toBe('Pairdraw');
     expect(await served('/brand/svg/mark.svg')).toEqual(asset('svg/mark.svg'));
     expect(await served('/brand/svg/mark-white.svg')).toEqual(asset('svg/mark-white.svg'));
 
@@ -67,11 +67,11 @@ describe('branding', () => {
       await page.mouse.click(700, 500);
     }
     // Help > Keyboard Shortcuts dialog, Extras > Configuration, File > Properties
-    await page.evaluate(() => (window as any).diagentUi.actions.get('keyboardShortcuts').funct());
+    await page.evaluate(() => (window as any).pairdrawUi.actions.get('keyboardShortcuts').funct());
     await page.waitForTimeout(500);
     expect(await offenders(page), 'shortcuts dialog').toEqual([]);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => (window as any).diagentUi.actions.get('properties').funct());
+    await page.evaluate(() => (window as any).pairdrawUi.actions.get('properties').funct());
     await page.waitForTimeout(500);
     expect(await offenders(page), 'properties dialog').toEqual([]);
     await context.close();
@@ -90,13 +90,13 @@ describe('branding', () => {
     expect(links.map((l) => new URL(l).pathname).sort()).toEqual(Object.keys(expected).sort());
     for (const [path, file] of Object.entries(expected)) expect(await served(path), path).toEqual(asset(file));
     // old drawio favicon path and drawio's own manifest are replaced too
-    expect(await served('/images/manifest.json')).toEqual(await served('/diagent-manifest.json'));
+    expect(await served('/images/manifest.json')).toEqual(await served('/pairdraw-manifest.json'));
 
     const manifest = await page.evaluate(async () => {
       const href = (document.querySelector('link[rel=manifest]') as HTMLLinkElement).href;
       return (await fetch(href)).json();
     });
-    expect(manifest.name).toBe('Diagent');
+    expect(manifest.name).toBe('Pairdraw');
     expect(JSON.stringify(manifest)).not.toMatch(BANNED);
     const want = ['png/icon-192.png', 'png/icon-512.png', 'png/icon-maskable-512.png'];
     expect(manifest.icons.map((i: any) => i.src)).toEqual(want.map((f) => '/brand/' + f));
@@ -108,7 +108,7 @@ describe('branding', () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const page = await context.newPage();
     await page.goto(`${BASE}/?dark=1`);
-    await page.waitForFunction(() => (window as any).diagentUi?.editor?.graph != null, null, { timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).pairdrawUi?.editor?.graph != null, null, { timeout: 30_000 });
     expect(await page.evaluate(() => (window as any).Editor.isDarkMode())).toBe(true);
     expect(await page.evaluate(() => getComputedStyle(document.querySelector('.geAppIcon')!).backgroundImage)).toContain('mark-white.svg');
     await context.close();
@@ -119,7 +119,7 @@ describe('branding', () => {
     await openMenu(page, 'Help');
     await page.keyboard.press('Escape');
     await page.mouse.click(700, 500);
-    await page.evaluate(() => (window as any).diagentUi.appIcon.click());
+    await page.evaluate(() => (window as any).pairdrawUi.appIcon.click());
     await page.waitForTimeout(800);
     const hosts = new Set(requests.filter((u) => !u.startsWith('data:') && !u.startsWith('blob:')).map((u) => new URL(u).host));
     expect([...hosts]).toEqual([new URL(BASE).host]);
@@ -128,16 +128,16 @@ describe('branding', () => {
 });
 
 describe('about page', () => {
-  it('Help > About Diagent opens the local attribution page with the license', async () => {
+  it('Help > About Pairdraw opens the local attribution page with the license', async () => {
     const { context, page } = await load(browser);
     await openMenu(page, 'Help');
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
-      page.locator('tr.mxPopupMenuItem', { hasText: 'About Diagent' }).first().click({ position: { x: 20, y: 8 } }),
+      page.locator('tr.mxPopupMenuItem', { hasText: 'About Pairdraw' }).first().click({ position: { x: 20, y: 8 } }),
     ]);
     await popup.waitForLoadState('load');
     expect(new URL(popup.url()).host).toBe(new URL(BASE).host);
-    expect(await popup.title()).toBe('About Diagent');
+    expect(await popup.title()).toBe('About Pairdraw');
     const text = await popup.innerText('body');
     expect(text).toMatch(/Apache License, Version 2\.0/);
     expect(text).toMatch(/JGraph Ltd/);

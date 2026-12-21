@@ -75,7 +75,7 @@ describe("workspace rail", () => {
     await page.screenshot({ path: join(EVIDENCE, "flyout.png") });
 
     // typing in the filter is not a drawio shortcut, even with a cell selected
-    await page.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; g.setSelectionCell(g.model.getCell("a")); });
+    await page.evaluate(() => { const g = (window as any).pairdrawSync.ui.editor.graph; g.setSelectionCell(g.model.getCell("a")); });
     const before = await cellsOf(page);
     await page.locator(".dg-fly input").click();
     await page.locator(".dg-fly input").pressSequentially("gam");
@@ -95,15 +95,15 @@ describe("workspace rail", () => {
     // the arrow opens a new tab, a click opens here
     await page.locator('.dg-rail-btn[aria-label="Diagrams"]').click();
     const [popup] = await Promise.all([context.waitForEvent("page"), page.locator(".dg-fly-item", { hasText: "gamma.drawio" }).locator(".dg-fly-ext").click()]);
-    await popup.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
-    expect(await popup.evaluate(() => (window as any).diagentSync.file)).toBe(c);
+    await popup.waitForFunction(() => (window as any).pairdrawSync?.stats?.fulls >= 1, null, { timeout: 60_000 });
+    expect(await popup.evaluate(() => (window as any).pairdrawSync.file)).toBe(c);
     await popup.close();
     await tb.context.close();
     await until(() => groups(page), (g) => g[0] === "Open in tabs (1)");
     await page.locator(".dg-fly-item", { hasText: "beta.drawio" }).locator(".dg-fly-row").click();
     await page.waitForURL((u) => u.searchParams.get("file") === b);
-    await page.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1);
-    expect(await page.evaluate(() => (window as any).diagentSync.file)).toBe(b);
+    await page.waitForFunction(() => (window as any).pairdrawSync?.stats?.fulls >= 1);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.file)).toBe(b);
     await context.close();
   });
 
@@ -120,7 +120,7 @@ describe("workspace rail", () => {
     await page.locator(".dg-new .dg-btn-primary").click();
     const made = join(dir, "flowchart.drawio");
     await page.waitForURL((u) => u.searchParams.get("file") === made);
-    await page.waitForFunction(() => (window as any).diagentSync?.stats?.fulls >= 1);
+    await page.waitForFunction(() => (window as any).pairdrawSync?.stats?.fulls >= 1);
     const xml = readFileSync(made, "utf8");
     expect(xml).toMatch(/<diagram[^>]*><mxGraphModel/);
     expect((await cellsOf(page)).length).toBeGreaterThan(3);
