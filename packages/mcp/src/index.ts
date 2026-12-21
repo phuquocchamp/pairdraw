@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { Patch } from "@diagent/spec";
+import { PagesPatch, Patch } from "@diagent/spec";
 import { DaemonClient } from "./client.ts";
 
 export { DaemonClient } from "./client.ts";
@@ -37,6 +37,18 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
     },
   );
   server.registerTool(
+    "edit_pages",
+    {
+      description:
+        "Add, rename, remove, duplicate or reorder the pages (the tabs at the bottom of the editor) of a diagram. All ops apply or none do. page and after take a page id or a unique page name. Returns every page in order with its id; pass that id to patch_diagram to draw on a new page.",
+      inputSchema: PagesPatch.shape,
+    },
+    async (args) => {
+      const res = await call("pages", args);
+      return text(res, !res.ok);
+    },
+  );
+  server.registerTool(
     "get_selection",
     {
       description:
@@ -52,7 +64,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
         "Render one page of a diagram as a PNG image (default: the first page). With labels, every cell's id is drawn on it (nodes at their top left corner, edges at their middle), so you can name the exact cell you see.",
       inputSchema: {
         file: File,
-        page: z.string().optional().describe("page id from get_diagram"),
+        page: z.string().optional().describe("page id or unique page name from get_diagram"),
         labels: z.boolean().optional().describe("draw cell ids on the image"),
       },
     },
@@ -70,7 +82,7 @@ export function createMcpServer(daemon: DaemonClient, session = process.env.DIAG
         file: File,
         format: z.enum(["svg", "png", "pdf"]),
         out: z.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
-        page: z.string().optional().describe("page id from get_diagram; default: the first page"),
+        page: z.string().optional().describe("page id or unique page name from get_diagram; default: the first page"),
         scale: z.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1"),
       },
     },

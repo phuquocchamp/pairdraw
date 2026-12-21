@@ -406,12 +406,19 @@
   // ---- public API ----
   // Runs fn on the requested page (default: the first page, as in the spec) and then puts the tab's
   // selection back. Switches are quiet: no undo entry, so a patch stays one undo step.
+  // A page by id, else by name; a name shared by several pages is refused.
+  function findPage(pages, ref) {
+    var byId = pages.filter(function (p) { return p.getId() === ref; });
+    if (byId.length > 0) return byId[0];
+    var byName = pages.filter(function (p) { return p.getName() === ref; });
+    if (byName.length > 1) throw new Error('page name is not unique, use the page id: ' + ref);
+    if (byName.length === 0) throw new Error('unknown page: ' + ref);
+    return byName[0];
+  }
+
   function withPage(pageId, fn) {
     var u = getUi(), pages = u.pages || [], prev = u.currentPage, target = prev;
-    if (pages.length > 0) {
-      target = pageId != null ? pages.filter(function (p) { return p.getId() === pageId; })[0] : pages[0];
-      if (!target) throw new Error('unknown page: ' + pageId);
-    }
+    if (pages.length > 0) target = pageId != null ? findPage(pages, pageId) : pages[0];
     var switched = target != null && prev != null && target !== prev;
     if (switched) u.selectPage(target, true);
     try { return fn(); } finally { if (switched) u.selectPage(prev, true); }
@@ -456,6 +463,123 @@
       return { ok: false, applied: 0, issues: ctx.issues, error: failure.message };
     }
     return { ok: true, applied: applied, issues: ctx.issues };
+  }
+
+  // ---- page ops (the tabs) ----
+  // Checked on a list of {id, name} first, so a bad op changes nothing; then run as drawio's own undoable page
+  // changes in one model update (one undo step, and the tabs get them as a pages diff). The engine keeps
+  // showing the page it showed before.
+  function checkPageOps(ops, list) {
+    var idx = function (ref) {
+      var byId = list.filter(function (p) { return p.id === ref; });
+      if (byId.length > 0) return list.indexOf(byId[0]);
+      var byName = list.filter(function (p) { return p.name === ref; });
+      if (byName.length > 1) throw new Error('page name is not unique, use the page id: ' + ref);
+      if (byName.length === 0) throw new Error('unknown page: ' + ref);
+      return list.indexOf(byName[0]);
+    };
+    var freeId = function (id) {
+      if (id != null && list.some(function (p) { return p.id === id; })) throw new Error('page id already exists: ' + id);
+      return id != null ? id : '\u0000new' + Math.random();
+    };
+    for (var i = 0; i < ops.length; i++) {
+      var o = ops[i];
+      try {
+        if (o.op === 'addPage') {
+          list.splice(o.after != null ? idx(o.after) + 1 : list.length, 0, { id: freeId(o.id), name: o.name });
+        } else if (o.op === 'renamePage') {
+          list[idx(o.page)].name = o.name;
+        } else if (o.op === 'removePage') {
+          if (list.length <= 1) throw new Error('cannot remove the last page');
+          list.splice(idx(o.page), 1);
+        } else if (o.op === 'duplicatePage') {
+          list.splice(idx(o.page) + 1, 0, { id: freeId(o.id), name: o.name });
+        } else if (o.op === 'movePage') {
+          if (o.index >= list.length) throw new Error('index out of range: ' + o.index);
+          list.splice(o.index, 0, list.splice(idx(o.page), 1)[0]);
+        } else {
+          throw new Error('unknown op: ' + o.op);
+        }
+      } catch (e) { throw new Error('op ' + i + ' (' + o.op + '): ' + e.message); }
+    }
+  }
+
+  function runPageOp(u, o) {
+    var m = model();
+    if (o.op === 'addPage') {
+      var page = u.createPage(o.name, o.id != null ? o.id : u.createPageId());
+      var at = o.after != null ? u.pages.indexOf(findPage(u.pages, o.after)) + 1 : u.pages.length;
+      m.execute(new ChangePage(u, page, page, at, true));
+    } else if (o.op === 'renamePage') {
+      m.execute(new RenamePage(u, findPage(u.pages, o.page), o.name));
+    } else if (o.op === 'removePage') {
+      var gone = findPage(u.pages, o.page), i = u.pages.indexOf(gone);
+      if (gone === u.currentPage) m.execute(new ChangePage(u, gone, u.pages[i === u.pages.length - 1 ? i - 1 : i + 1]));
+      else m.execute(new ChangePage(u, gone, u.currentPage, null, true));
+    } else if (o.op === 'duplicatePage') {
+      var src = findPage(u.pages, o.page), copy;
+      // Same steps as EditorUi.duplicatePage, which only copies the page on screen, shows the copy and takes no id.
+      withPage(src.getId(), function () {
+        var g = graph(), node = src.node.cloneNode(false), cloneMap = {}, lookup = g.createCellLookup([g.model.root]);
+        node.removeAttribute('id');
+        copy = new DiagramPage(node, o.id != null ? o.id : u.createPageId());
+        copy.root = g.cloneCell(g.model.root, null, cloneMap);
+        var tmp = new mxGraphModel();
+        tmp.prefix = Editor.guid() + '-';
+        tmp.setRoot(copy.root);
+        g.updateCustomLinks(g.createCellMapping(cloneMap, lookup), [copy.root]);
+        copy.viewState = g.getViewState();
+        u.initDiagramNode(copy);
+        copy.viewState.scale = 1;
+        delete copy.viewState.scrollLeft;
+        delete copy.viewState.scrollTop;
+        delete copy.viewState.currentRoot;
+        delete copy.viewState.defaultParent;
+        copy.setName(o.name);
+      });
+      m.execute(new ChangePage(u, copy, copy, u.pages.indexOf(src) + 1, true));
+    } else if (o.op === 'movePage') {
+      m.execute(new MovePage(u, u.pages.indexOf(findPage(u.pages, o.page)), o.index));
+    }
+  }
+
+  function pageList() {
+    return (getUi().pages || []).map(function (p) { return { id: p.getId(), name: p.getName() }; });
+  }
+
+  function applyPageOps(ops) {
+    var u = getUi(), m = model(), um = u.editor.undoManager, edits = [], applied = 0, failure = null;
+    try {
+      if (u.pages == null || u.pages.length === 0) throw new Error('this file has no pages');
+      checkPageOps(ops, pageList());
+    } catch (e) {
+      return { ok: false, applied: 0, pages: u.pages ? pageList() : [], error: e.message };
+    }
+    if (graph().isEditing()) graph().stopEditing(false);
+    var capture = function (sender, evt) { edits.push(evt.getProperty('edit')); };
+    m.addListener(mxEvent.UNDO, capture);
+    m.beginUpdate();
+    try {
+      for (var i = 0; i < ops.length; i++) {
+        try { runPageOp(u, ops[i]); } catch (e) { throw new Error('op ' + i + ' (' + ops[i].op + '): ' + e.message); }
+        applied++;
+      }
+    } catch (e) {
+      failure = e;
+    } finally {
+      m.endUpdate();
+      m.removeListener(capture);
+    }
+    if (failure) {
+      for (var k = edits.length - 1; k >= 0; k--) {
+        edits[k].undo();
+        var at = um.history.indexOf(edits[k]);
+        if (at >= 0) um.history.splice(at, 1);
+      }
+      um.indexOfNextAdd = um.history.length;
+      return { ok: false, applied: 0, pages: pageList(), error: failure.message };
+    }
+    return { ok: true, applied: applied, pages: pageList() };
   }
 
   function pageSpec(id, name, root) {
@@ -651,7 +775,7 @@
   function undo() { getUi().editor.undoManager.undo(); }
 
   window.diagent = {
-    applyOps: applyOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
+    applyOps: applyOps, applyPageOps: applyPageOps, getSpec: getSpec, getSelection: getSelection, snapshot: snapshot,
     exportXml: exportXml, loadXml: loadXml, undoDepth: undoDepth, undo: undo, searchShapes: searchShapes, diffXml: diffXml
   };
 })();

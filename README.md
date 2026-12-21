@@ -211,6 +211,7 @@ diagent doctor               # checks Node, Chrome, draw.io download, daemon
 |---|---|
 | `get_diagram` | Compact spec of every page (nodes, edges, labels, geometry), not XML |
 | `patch_diagram` | Structured ops (add, update, remove, group, pin, layout); the whole patch is rolled back on error |
+| `edit_pages` | Add, rename, remove, duplicate or reorder pages (the tabs); all ops apply or none do |
 | `screenshot` | PNG of a page; `labels: true` draws every cell id on it |
 | `get_selection` | What the user selected in the open editor tab |
 | `get_requests` | Requests the user typed on the canvas (Cmd/Ctrl+K), with the selected cells |

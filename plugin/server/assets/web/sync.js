@@ -15,7 +15,7 @@
     status: 'offline', // saved | saving | changed-on-disk | offline
     notes: [], // agent notes, oldest first
     requests: [], // canvas requests for the agent, oldest first
-    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, at}, oldest first (agent.js)
+    reviews: [], // agent patches not yet accepted or rejected: {id, edit, ids, pages, at}, oldest first (agent.js)
     activity: [], // activity entries, oldest first, at most 200 (see apps/daemon/src/activity.ts)
     diagrams: { open: [], recent: [], templates: [] }, // files open in any tab, files with a history, New templates (sidebar.js)
     agent: { online: false, applying: false },
@@ -101,6 +101,13 @@
       return ids;
     }
 
+    // Pages an agent diff adds, removes, renames or moves (edit_pages), for the review bar.
+    function pageChanges(diff) {
+      var n = (diff[EditorUi.DIFF_INSERT] || []).length + (diff[EditorUi.DIFF_REMOVE] || []).length, u = diff[EditorUi.DIFF_UPDATE] || {};
+      Object.keys(u).forEach(function (pid) { if (u[pid] && (u[pid].name != null || u[pid].previous != null)) n++; });
+      return n;
+    }
+
     function patch(diff, undoable) {
       remote = true;
       try {
@@ -108,7 +115,7 @@
         ui.getCurrentFile().patch([diff], null, undoable);
         if (undoable && um.indexOfNextAdd > before) {
           // An agent patch: kept for review until the user accepts or rejects it (agent.js).
-          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: touched(diff), at: Date.now() });
+          S.reviews.push({ id: 'r' + (++seq), edit: um.history[um.indexOfNextAdd - 1], ids: touched(diff), pages: pageChanges(diff), at: Date.now() });
           S.emit('reviews', S.reviews);
         }
         S.stats.applied++;

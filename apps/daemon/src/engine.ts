@@ -4,7 +4,7 @@ import { readFile, open as openFile, rename, mkdir, unlink } from "node:fs/promi
 import { existsSync, statSync, createReadStream } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { Patch, type DiagramSpec, type PatchResult } from "@diagent/spec";
+import { Patch, PagesPatch, type DiagramSpec, type PagesResult, type PatchResult } from "@diagent/spec";
 import type { EngineApi, EngineSync, PatchHooks } from "./engine-api.ts";
 import { assetPath, getWebapp } from "../../web/src/assets.ts";
 
@@ -269,6 +269,16 @@ export class Engine {
     return r;
   }
 
+  async applyPageOps(patch: Parameters<typeof PagesPatch.parse>[0], hooks?: PatchHooks): Promise<PagesResult> {
+    const parsed = PagesPatch.safeParse(patch);
+    if (!parsed.success) return { ok: false, applied: 0, pages: [], error: parsed.error.message };
+    const p = await this.pageFor(parsed.data.file);
+    const r: PagesResult = await p.evaluate((ops) => (window as any).diagent.applyPageOps(ops), parsed.data.ops);
+    if (!r.ok) return r;
+    await hooks?.afterApply?.();
+    return r;
+  }
+
 
   async getSpec(file: string): Promise<DiagramSpec> {
     const p = await this.pageFor(file);
@@ -288,7 +298,7 @@ export class Engine {
     let edges: string[] = [];
     if (opts.labels) {
       const spec = await this.getSpec(file);
-      edges = (opts.page ? spec.pages.find((x) => x.id === opts.page) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
+      edges = (opts.page ? (spec.pages.find((x) => x.id === opts.page) ?? spec.pages.find((x) => x.name === opts.page)) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
     }
     if (opts.format === "svg") return Buffer.from(svg, "utf8");
     // One render page per call: a shared page would let concurrent screenshots overwrite each other.
@@ -382,6 +392,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<EngineApi 
   return {
     async applyPatch(p, hooks) {
       const r = await engine.applyPatch(p, hooks);
+      if (r.ok) await engine.save(p.file);
+      return r;
+    },
+    async applyPageOps(p, hooks) {
+      const r = await engine.applyPageOps(p, hooks);
       if (r.ok) await engine.save(p.file);
       return r;
     },

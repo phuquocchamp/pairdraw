@@ -166,6 +166,7 @@ describe("per-file serial queue", () => {
         log.push(`end ${p.file}:${id}`);
         return engine.applyPatch(p);
       },
+      applyPageOps: (p) => engine.applyPageOps(p),
       getSpec: (f: string): Promise<DiagramSpec> => engine.getSpec(f),
       screenshot: (f: string) => engine.screenshot(f),
       export: (f: string, o: { format: "svg" | "png" | "pdf" }) => engine.export(f, o),

@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer as createHttp, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { createServer as createNet, type Server as NetServer, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
-import { Patch } from "@diagent/spec";
+import { PagesPatch, Patch } from "@diagent/spec";
 import type { EngineApi } from "./engine-api.ts";
 import { historyDir, lockPath, runDir, socketPath, stateDir, tokenPath } from "./paths.ts";
 import { createHistory, type Author } from "./history.ts";
@@ -299,6 +299,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         }
         return res;
       }
+      case "pages": {
+        const parsed = PagesPatch.parse(params);
+        const patch = { ...parsed, file: canonFile(parsed.file) };
+        touch(params.session, patch.file);
+        const res = await serial(patch.file, () =>
+          hub.applyingPatch(patch.file, () =>
+            engine.applyPageOps(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) }),
+          ),
+        );
+        if (res.ok) {
+          const v = recordVersion(patch.file, { author: "agent", client: typeof params.client === "string" ? params.client : undefined, summary: patchSummary(params).summary });
+          if (v) return { ...res, version: v.v };
+        }
+        return res;
+      }
       case "openUrl":
         return { url: openUrl(params?.file) };
       case "getSpec": {
@@ -406,12 +421,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   const TOOLS: Record<string, string> = {
     getSpec: "get_diagram", patch: "patch_diagram", screenshot: "screenshot", getSelection: "get_selection", export: "export_diagram",
     listVersions: "list_versions", diffVersions: "diff_versions", restoreVersion: "restore_version", getRequests: "get_requests",
-    addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor",
+    addNote: "add_note", clearNotes: "clear_notes", openUrl: "open_in_editor", pages: "edit_pages",
   };
 
   // What the activity log records for a call. Summaries come from the request shape only: no XML, no URL, no image.
   function describe(method: string, params: any): { summary: string; ids?: unknown } {
     if (method === "patch") return patchSummary(params);
+    if (method === "pages") return { summary: patchSummary(params).summary }; // its ids are page ids, not cells
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
     if (method === "clearNotes") return { summary: "clear all notes" };
     if (method === "openUrl") return { summary: "one-time link" };
@@ -445,7 +461,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
         finish?.({ ok: true, summary: `${result.requests.length} request${result.requests.length === 1 ? "" : "s"}`, ids: result.requests.flatMap((r: any) => r.ids) });
       } else if (msg.method === "getSelection") {
         finish?.({ ok: true, summary: result.tabs === 0 ? "no tab open" : `${result.ids.length} selected`, ids: result.ids });
-      } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
+      } else if ((msg.method === "patch" || msg.method === "pages") && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
       else finish?.({ ok: true });
       return JSON.stringify({ id: msg.id, result });
     } catch (e: any) {

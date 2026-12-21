@@ -84,10 +84,35 @@ export type PatchOp = z.infer<typeof PatchOp>;
 
 export const Patch = z.object({
   file: DrawioPath, // absolute path of the .drawio/.dio file
-  page: z.string().optional(), // page id; default first page
+  page: z.string().optional(), // page id or unique name; default first page
   ops: z.array(PatchOp).min(1),
 });
 export type Patch = z.infer<typeof Patch>;
+
+// Page-level ops (the tabs at the bottom of drawio). page: id or name of an existing page.
+const PageName = z.string().min(1).max(200);
+export const PageOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("addPage"), id: Id.optional(), name: PageName, after: z.string().optional() }), // after omitted: last
+  z.object({ op: z.literal("renamePage"), page: z.string(), name: PageName }),
+  z.object({ op: z.literal("removePage"), page: z.string() }), // the last page cannot be removed
+  z.object({ op: z.literal("duplicatePage"), page: z.string(), id: Id.optional(), name: PageName }), // placed after the source
+  z.object({ op: z.literal("movePage"), page: z.string(), index: z.number().int().min(0) }), // 0-based position after the move
+]);
+export type PageOp = z.infer<typeof PageOp>;
+
+export const PagesPatch = z.object({
+  file: DrawioPath,
+  ops: z.array(PageOp).min(1),
+});
+export type PagesPatch = z.infer<typeof PagesPatch>;
+
+export const PagesResult = z.object({
+  ok: z.boolean(),
+  applied: z.number().int(),
+  pages: z.array(z.object({ id: z.string(), name: z.string() })), // all pages in order, after the ops
+  error: z.string().optional(),
+});
+export type PagesResult = z.infer<typeof PagesResult>;
 
 // Compact summary returned to the agent instead of XML.
 export const SpecNode = z.object({

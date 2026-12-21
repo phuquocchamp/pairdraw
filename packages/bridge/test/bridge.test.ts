@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LayoutAlgorithm } from "@diagent/spec";
@@ -247,5 +247,108 @@ describe("bridge in real drawio", () => {
     expect(r2.ok).toBe(false);
     expect((await nodes(file)).map((x) => x.id)).toEqual(["a"]);
     expect(await depth(file)).toBe(before);
+  });
+});
+
+// Page ops (edit_pages): add, rename, remove, duplicate, move.
+const load = (f: string, xml: string) => engine.evaluate(f, `diagent.loadXml(${JSON.stringify(xml)})`);
+const pageXml = (id: string, cells: string) =>
+  `<diagram id="${id}" name="${id.toUpperCase()}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram>`;
+const cellXml = (id: string) => `<mxCell id="${id}" value="${id}" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>`;
+const two = () => `<mxfile>${pageXml("p1", cellXml("a"))}${pageXml("p2", cellXml("b"))}</mxfile>`;
+const pages = async (f: string) => (await engine.getSpec(f)).pages.map((p) => [p.id, p.name]);
+const current = (f: string) => engine.evaluate<string>(f, "__diagentUi.currentPage.getId()");
+
+async function fresh() {
+  const file = newFile();
+  await engine.open(file);
+  await load(file, two());
+  return file;
+}
+
+describe("page ops", () => {
+  it("addPage puts a blank page last, or after a page; patch_diagram can draw on it", async () => {
+    const file = await fresh();
+    const r = await engine.applyPageOps({ file, ops: [{ op: "addPage", id: "p3", name: "Login" }, { op: "addPage", id: "p0", name: "Intro", after: "P1" }] });
+    expect(r).toMatchObject({ ok: true, applied: 2 });
+    expect(r.pages).toEqual([{ id: "p1", name: "P1" }, { id: "p0", name: "Intro" }, { id: "p2", name: "P2" }, { id: "p3", name: "Login" }]);
+    expect(await pages(file)).toEqual([["p1", "P1"], ["p0", "Intro"], ["p2", "P2"], ["p3", "Login"]]);
+    expect(await current(file)).toBe("p1");
+    expect((await engine.applyPatch({ file, page: "Login", ops: [{ op: "addNode", id: "x", label: "x" }] })).ok).toBe(true);
+    const spec = await engine.getSpec(file);
+    expect(spec.pages[3].nodes.map((x) => x.id)).toEqual(["x"]);
+    expect(spec.pages[1].nodes).toEqual([]);
+  });
+
+  it("addPage without id gets a fresh id", async () => {
+    const file = await fresh();
+    const r = await engine.applyPageOps({ file, ops: [{ op: "addPage", name: "New" }] });
+    expect(r.ok).toBe(true);
+    const added = r.pages[2];
+    expect(added.name).toBe("New");
+    expect(["p1", "p2"]).not.toContain(added.id);
+  });
+
+  it("renamePage, movePage and removePage by id or name", async () => {
+    const file = await fresh();
+    let r = await engine.applyPageOps({ file, ops: [{ op: "renamePage", page: "p2", name: "Second" }, { op: "movePage", page: "Second", index: 0 }] });
+    expect(r.ok).toBe(true);
+    expect(await pages(file)).toEqual([["p2", "Second"], ["p1", "P1"]]);
+    r = await engine.applyPageOps({ file, ops: [{ op: "removePage", page: "P1" }] });
+    expect(r.ok).toBe(true);
+    expect(await pages(file)).toEqual([["p2", "Second"]]);
+    expect(await current(file)).toBe("p2"); // the engine showed p1, the page that went
+  });
+
+  it("duplicatePage copies the cells under new ids, after the source", async () => {
+    const file = await fresh();
+    const r = await engine.applyPageOps({ file, ops: [{ op: "duplicatePage", page: "p2", id: "p2b", name: "P2 copy" }] });
+    expect(r.ok).toBe(true);
+    const spec = await engine.getSpec(file);
+    expect(spec.pages.map((p) => p.id)).toEqual(["p1", "p2", "p2b"]);
+    expect(spec.pages[2].nodes.map((x) => x.label)).toEqual(["b"]);
+    expect(spec.pages[2].nodes[0].id).not.toBe("b");
+    expect(spec.pages[1].nodes.map((x) => x.id)).toEqual(["b"]);
+    expect(await current(file)).toBe("p1");
+  });
+
+  it("a bad op changes nothing", async () => {
+    const file = await fresh();
+    for (const ops of [
+      [{ op: "addPage", id: "ok", name: "ok" }, { op: "renamePage", page: "nope", name: "x" }],
+      [{ op: "addPage", id: "p2", name: "dup id" }],
+      [{ op: "removePage", page: "p1" }, { op: "removePage", page: "p2" }],
+      [{ op: "movePage", page: "p1", index: 5 }],
+    ]) {
+      const r = await engine.applyPageOps({ file, ops: ops as never });
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/^op \d/);
+      expect(await pages(file)).toEqual([["p1", "P1"], ["p2", "P2"]]);
+    }
+  });
+
+  it("a name shared by two pages must be given as an id", async () => {
+    const file = await fresh();
+    await engine.applyPageOps({ file, ops: [{ op: "renamePage", page: "p2", name: "P1" }] });
+    const r = await engine.applyPageOps({ file, ops: [{ op: "removePage", page: "P1" }] });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/not unique/);
+    expect((await engine.applyPatch({ file, page: "P1", ops: [{ op: "addNode", id: "z", label: "z" }] })).error).toMatch(/not unique/);
+  });
+
+  it("all ops of one call are one undo step", async () => {
+    const file = await fresh();
+    const depth = await engine.evaluate<number>(file, "diagent.undoDepth()");
+    await engine.applyPageOps({ file, ops: [{ op: "addPage", id: "p3", name: "C" }, { op: "renamePage", page: "p1", name: "A" }, { op: "movePage", page: "p3", index: 0 }] });
+    expect(await engine.evaluate<number>(file, "diagent.undoDepth()")).toBe(depth + 1);
+    await engine.evaluate(file, "diagent.undo()");
+    expect(await pages(file)).toEqual([["p1", "P1"], ["p2", "P2"]]);
+  });
+
+  it("is saved to the file", async () => {
+    const file = await fresh();
+    await engine.applyPageOps({ file, ops: [{ op: "addPage", id: "p3", name: "Saved" }] });
+    await engine.save(file);
+    expect(readFileSync(file, "utf8")).toMatch(/<diagram[^>]*name="Saved"/);
   });
 });

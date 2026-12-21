@@ -165,7 +165,9 @@
       if (current < 0 || current >= n) current = n - 1;
       var r = S.reviews[current];
       var cells = cellsOf(r);
-      text.textContent = 'Agent change ' + (current + 1) + ' of ' + n + ': ' + cells.length + ' cell' + (cells.length === 1 ? '' : 's');
+      var what = cells.length + ' cell' + (cells.length === 1 ? '' : 's');
+      if (r.pages) what = r.pages + ' page' + (r.pages === 1 ? '' : 's') + (cells.length ? ', ' + what : '');
+      text.textContent = 'Agent change ' + (current + 1) + ' of ' + n + ': ' + what;
       cells.forEach(function (c) {
         var h = new mxCellHighlight(graph, '#2BD48F', 3);
         h.highlight(graph.view.getState(c));

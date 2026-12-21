@@ -1,6 +1,6 @@
 ---
 name: diagramming
-description: Create, change and self-check draw.io diagrams with the diagent MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
+description: Create, change and self-check draw.io diagrams with the diagent MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
 ---
 
 # Diagramming workflow
@@ -34,6 +34,15 @@ Use the spec for facts (ids, labels, geometry, parents, pinned flags) and the sc
 | C4 | [kinds/c4.md](kinds/c4.md) |
 | AWS architecture | [kinds/aws.md](kinds/aws.md) |
 | BPMN | [kinds/bpmn.md](kinds/bpmn.md) |
+
+## Pages
+
+A file can hold several pages (the tabs at the bottom of the editor). `get_diagram` lists them with id and name.
+
+- `edit_pages` adds, renames, removes, duplicates and reorders pages: ops `addPage`, `renamePage`, `removePage`, `duplicatePage`, `movePage`. All ops of one call apply or none do. It returns every page in order with its id.
+- Then pass the page id (or its name, when unique) as `page` to `patch_diagram`, `screenshot` and `export_diagram`. Without `page` they work on the first page.
+- `get_selection` returns the page the user is looking at: use it when they say "this page".
+- One view per page: for example a C4 context, container and component view, or one page per sequence. Ask before removing a page you did not create.
 
 ## Layout and pins
 

@@ -1,4 +1,4 @@
-import type { DiagramSpec, Patch, PatchResult } from "@diagent/spec";
+import type { DiagramSpec, PagesPatch, PagesResult, Patch, PatchResult } from "@diagent/spec";
 
 export interface PatchHooks {
   // Called once the ops are applied, before save, so tabs can be updated early.
@@ -27,6 +27,7 @@ export type ShapeHit = { title: string; style: Record<string, string>; w: number
 
 export interface EngineApi {
   applyPatch(p: Patch, hooks?: PatchHooks): Promise<PatchResult>;
+  applyPageOps(p: PagesPatch, hooks?: PatchHooks): Promise<PagesResult>; // add, rename, remove, duplicate, move pages
   getSpec(file: string): Promise<DiagramSpec>;
   screenshot(file: string, opts?: { page?: string; labels?: boolean }): Promise<Buffer>; // labels: draw each cell id on the image
   export(file: string, opts: { format: "svg" | "png" | "pdf"; page?: string; scale?: number }): Promise<Buffer>;
@@ -76,6 +77,10 @@ export class FakeEngine implements EngineApi {
       }
     }
     return { ok: true, applied: p.ops.length, issues: [] };
+  }
+
+  async applyPageOps(_p: PagesPatch): Promise<PagesResult> {
+    return { ok: false, applied: 0, pages: [{ id: "page-1", name: "Page-1" }], error: "FakeEngine has one page" };
   }
 
   async getSpec(file: string): Promise<DiagramSpec> {

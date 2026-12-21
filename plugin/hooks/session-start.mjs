@@ -11,6 +11,7 @@ const rules = [
   "Diagent rules for .drawio files:",
   "- Never edit .drawio XML directly (Write, Edit, sed, redirection, tee, cp, mv are refused by a guard).",
   "- Create or change a diagram with patch_diagram (ops, not XML); on a new path it creates the file.",
+  "- Add, rename, remove, duplicate or reorder pages (the tabs) with edit_pages, then pass the page id to patch_diagram.",
   "- Read a diagram with get_diagram: you get a compact spec, not XML. get_selection gives the cells the user selected in the editor; get_requests gives what they asked on the canvas.",
   "- For vendor icons (AWS, Azure, GCP, Kubernetes...), use search_shapes and pass its style and size to addNode.",
   "- Give every node a stable, meaningful id; ids are reused as mxCell ids.",

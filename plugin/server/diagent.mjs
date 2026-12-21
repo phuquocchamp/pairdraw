@@ -37884,7 +37884,7 @@ var init_mcp = __esm({
 });
 
 // packages/spec/src/index.ts
-var Id, DrawioPath, StyleKey, StyleValue, Shape, Geometry, LayoutAlgorithm, Waypoint, PatchOp, Patch, SpecNode, SpecEdge, SpecPage, DiagramSpec, Severity, Issue, PatchResult;
+var Id, DrawioPath, StyleKey, StyleValue, Shape, Geometry, LayoutAlgorithm, Waypoint, PatchOp, Patch, PageName, PageOp, PagesPatch, PagesResult, SpecNode, SpecEdge, SpecPage, DiagramSpec, Severity, Issue, PatchResult;
 var init_src = __esm({
   "packages/spec/src/index.ts"() {
     "use strict";
@@ -37966,8 +37966,31 @@ var init_src = __esm({
       file: DrawioPath,
       // absolute path of the .drawio/.dio file
       page: external_exports.string().optional(),
-      // page id; default first page
+      // page id or unique name; default first page
       ops: external_exports.array(PatchOp).min(1)
+    });
+    PageName = external_exports.string().min(1).max(200);
+    PageOp = external_exports.discriminatedUnion("op", [
+      external_exports.object({ op: external_exports.literal("addPage"), id: Id.optional(), name: PageName, after: external_exports.string().optional() }),
+      // after omitted: last
+      external_exports.object({ op: external_exports.literal("renamePage"), page: external_exports.string(), name: PageName }),
+      external_exports.object({ op: external_exports.literal("removePage"), page: external_exports.string() }),
+      // the last page cannot be removed
+      external_exports.object({ op: external_exports.literal("duplicatePage"), page: external_exports.string(), id: Id.optional(), name: PageName }),
+      // placed after the source
+      external_exports.object({ op: external_exports.literal("movePage"), page: external_exports.string(), index: external_exports.number().int().min(0) })
+      // 0-based position after the move
+    ]);
+    PagesPatch = external_exports.object({
+      file: DrawioPath,
+      ops: external_exports.array(PageOp).min(1)
+    });
+    PagesResult = external_exports.object({
+      ok: external_exports.boolean(),
+      applied: external_exports.number().int(),
+      pages: external_exports.array(external_exports.object({ id: external_exports.string(), name: external_exports.string() })),
+      // all pages in order, after the ops
+      error: external_exports.string().optional()
     });
     SpecNode = external_exports.object({
       id: Id,
@@ -38216,6 +38239,17 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
     }
   );
   server2.registerTool(
+    "edit_pages",
+    {
+      description: "Add, rename, remove, duplicate or reorder the pages (the tabs at the bottom of the editor) of a diagram. All ops apply or none do. page and after take a page id or a unique page name. Returns every page in order with its id; pass that id to patch_diagram to draw on a new page.",
+      inputSchema: PagesPatch.shape
+    },
+    async (args) => {
+      const res = await call("pages", args);
+      return text(res, !res.ok);
+    }
+  );
+  server2.registerTool(
     "get_selection",
     {
       description: "Return what the user has selected in the open Diagent tab editor of a diagram: page id, cell ids and their spec entries. tabs is 0 when no editor tab is open; ids is empty when nothing is selected.",
@@ -38229,7 +38263,7 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
       description: "Render one page of a diagram as a PNG image (default: the first page). With labels, every cell's id is drawn on it (nodes at their top left corner, edges at their middle), so you can name the exact cell you see.",
       inputSchema: {
         file: File2,
-        page: external_exports.string().optional().describe("page id from get_diagram"),
+        page: external_exports.string().optional().describe("page id or unique page name from get_diagram"),
         labels: external_exports.boolean().optional().describe("draw cell ids on the image")
       }
     },
@@ -38246,7 +38280,7 @@ function createMcpServer(daemon2, session = process.env.DIAGENT_SESSION ?? proce
         file: File2,
         format: external_exports.enum(["svg", "png", "pdf"]),
         out: external_exports.string().optional().describe("absolute output path ending in the format's extension; default: next to the diagram"),
-        page: external_exports.string().optional().describe("page id from get_diagram; default: the first page"),
+        page: external_exports.string().optional().describe("page id or unique page name from get_diagram; default: the first page"),
         scale: external_exports.number().min(1).max(4).optional().describe("PNG and PDF pixel scale, default 1")
       }
     },
@@ -43252,6 +43286,23 @@ async function startDaemon(opts) {
         }
         return res;
       }
+      case "pages": {
+        const parsed = PagesPatch.parse(params);
+        const patch = { ...parsed, file: canonFile(parsed.file) };
+        touch(params.session, patch.file);
+        const res = await serial(
+          patch.file,
+          () => hub.applyingPatch(
+            patch.file,
+            () => engine.applyPageOps(patch, { afterApply: () => hub.afterMutation(patch.file, { source: "agent" }) })
+          )
+        );
+        if (res.ok) {
+          const v = recordVersion(patch.file, { author: "agent", client: typeof params.client === "string" ? params.client : void 0, summary: patchSummary(params).summary });
+          if (v) return { ...res, version: v.v };
+        }
+        return res;
+      }
       case "openUrl":
         return { url: openUrl(params?.file) };
       case "getSpec": {
@@ -43366,10 +43417,12 @@ async function startDaemon(opts) {
     getRequests: "get_requests",
     addNote: "add_note",
     clearNotes: "clear_notes",
-    openUrl: "open_in_editor"
+    openUrl: "open_in_editor",
+    pages: "edit_pages"
   };
   function describe3(method, params) {
     if (method === "patch") return patchSummary(params);
+    if (method === "pages") return { summary: patchSummary(params).summary };
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };
     if (method === "clearNotes") return { summary: "clear all notes" };
     if (method === "openUrl") return { summary: "one-time link" };
@@ -43403,7 +43456,7 @@ async function startDaemon(opts) {
         finish?.({ ok: true, summary: `${result.requests.length} request${result.requests.length === 1 ? "" : "s"}`, ids: result.requests.flatMap((r) => r.ids) });
       } else if (msg.method === "getSelection") {
         finish?.({ ok: true, summary: result.tabs === 0 ? "no tab open" : `${result.ids.length} selected`, ids: result.ids });
-      } else if (msg.method === "patch" && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
+      } else if ((msg.method === "patch" || msg.method === "pages") && result?.ok === false) finish?.({ ok: false, error: result.error ?? "patch rejected" });
       else finish?.({ ok: true });
       return JSON.stringify({ id: msg.id, result });
     } catch (e) {
@@ -43673,6 +43726,9 @@ var init_engine_api = __esm({
           }
         }
         return { ok: true, applied: p.ops.length, issues: [] };
+      }
+      async applyPageOps(_p) {
+        return { ok: false, applied: 0, pages: [{ id: "page-1", name: "Page-1" }], error: "FakeEngine has one page" };
       }
       async getSpec(file2) {
         const d2 = this.doc(file2);
@@ -43963,6 +44019,11 @@ async function createEngine(opts = {}) {
       if (r.ok) await engine.save(p.file);
       return r;
     },
+    async applyPageOps(p, hooks) {
+      const r = await engine.applyPageOps(p, hooks);
+      if (r.ok) await engine.save(p.file);
+      return r;
+    },
     getSpec: (file2) => engine.getSpec(file2),
     screenshot: (file2, opts2) => engine.screenshot(file2, opts2),
     export: (file2, opts2) => engine.export(file2, opts2),
@@ -44220,6 +44281,15 @@ var init_engine = __esm({
         await hooks?.afterApply?.();
         return r;
       }
+      async applyPageOps(patch, hooks) {
+        const parsed = PagesPatch.safeParse(patch);
+        if (!parsed.success) return { ok: false, applied: 0, pages: [], error: parsed.error.message };
+        const p = await this.pageFor(parsed.data.file);
+        const r = await p.evaluate((ops) => window.diagent.applyPageOps(ops), parsed.data.ops);
+        if (!r.ok) return r;
+        await hooks?.afterApply?.();
+        return r;
+      }
       async getSpec(file2) {
         const p = await this.pageFor(file2);
         const spec = await p.evaluate(() => window.diagent.getSpec());
@@ -44236,7 +44306,7 @@ var init_engine = __esm({
         let edges = [];
         if (opts.labels) {
           const spec = await this.getSpec(file2);
-          edges = (opts.page ? spec.pages.find((x) => x.id === opts.page) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
+          edges = (opts.page ? spec.pages.find((x) => x.id === opts.page) ?? spec.pages.find((x) => x.name === opts.page) : spec.pages[0])?.edges.map((e) => e.id) ?? [];
         }
         if (opts.format === "svg") return Buffer.from(svg, "utf8");
         const scale = opts.scale ?? 1;
