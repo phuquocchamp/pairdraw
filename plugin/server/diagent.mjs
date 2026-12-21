@@ -38030,7 +38030,8 @@ var init_src = __esm({
 
 // packages/mcp/src/client.ts
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, openSync, readFileSync, mkdirSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -38080,6 +38081,17 @@ function readStatus(home) {
     return null;
   }
 }
+function buildOf(file2) {
+  try {
+    return createHash("sha256").update(readFileSync(file2)).digest("hex").slice(0, 16);
+  } catch {
+    return null;
+  }
+}
+function shouldReplace(mine, theirs, codeChangedAt, daemonStartedAt) {
+  if (mine === null || theirs === mine || daemonStartedAt === null) return false;
+  return codeChangedAt > daemonStartedAt;
+}
 var here, sleep, DaemonClient;
 var init_client = __esm({
   "packages/mcp/src/client.ts"() {
@@ -38092,9 +38104,11 @@ var init_client = __esm({
       pending = /* @__PURE__ */ new Map();
       nextId = 1;
       home;
+      // checkBuild: before the first call, replace a running daemon of an older build (the MCP server sets it).
       constructor(opts = {}) {
         this.home = opts.home ?? process.env.DIAGENT_HOME ?? join(homedir(), ".diagent");
         this.timeoutMs = opts.timeoutMs ?? 15e3;
+        if (!opts.checkBuild) this.check = Promise.resolve();
       }
       timeoutMs;
       tryConnect() {
@@ -38105,10 +38119,13 @@ var init_client = __esm({
           s.once("error", rej);
         });
       }
+      daemonMain() {
+        return process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+      }
       spawnDaemon() {
         const dir = runDir(this.home);
         mkdirSync(dir, { recursive: true, mode: 448 });
-        const main = process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+        const main = this.daemonMain();
         const sub = process.env.DIAGENT_DAEMON_SUBCOMMAND;
         const log = openSync(join(dir, "daemon.log"), "a", 384);
         const child = spawn(process.execPath, [main, ...sub ? [sub] : [], `--home=${this.home}`], {
@@ -38149,6 +38166,38 @@ var init_client = __esm({
         const st = readStatus(this.home);
         if (st && st.at >= t0 && st.state !== "error") throw new Error(`diagent daemon is still starting (${st.message}); try again in a minute`);
         throw new Error(`cannot reach diagent daemon: ${lastErr?.message}`);
+      }
+      check;
+      // Once per client: a daemon left running from before a plugin update does not know the new tools. Stop it (SIGTERM:
+      // it saves and closes Chrome; open tabs reconnect) so the next connect starts this build.
+      async replaceOlderDaemon() {
+        const main = this.daemonMain();
+        const mine = buildOf(main);
+        if (mine === null) return false;
+        const r = await this.send("ping", {});
+        if (!r || typeof r.pid !== "number" || r.pid === process.pid || r.build === mine) return false;
+        const started = startTime(r.pid);
+        const startedAt = started === null ? NaN : Date.parse(started);
+        let changedAt = 0;
+        try {
+          changedAt = statSync(main).mtimeMs;
+        } catch {
+        }
+        if (!shouldReplace(mine, r.build, changedAt, Number.isNaN(startedAt) ? null : startedAt)) {
+          console.error("diagent: the running daemon is another build; it is newer than this session's plugin, so it is kept");
+          return false;
+        }
+        console.error(`diagent: the running daemon (pid ${r.pid}) is an older build; restarting it`);
+        try {
+          process.kill(r.pid, "SIGTERM");
+        } catch {
+          return false;
+        }
+        const end = Date.now() + 15e3;
+        while (pidAlive(r.pid) && Date.now() < end) await sleep(100);
+        this.conn?.destroy();
+        this.conn = void 0;
+        return true;
       }
       async ensure() {
         if (this.conn && !this.conn.destroyed) return this.conn;
@@ -38195,6 +38244,11 @@ var init_client = __esm({
         return this.connecting;
       }
       async call(method, params) {
+        await (this.check ??= this.ensure().then(() => this.replaceOlderDaemon()).then((replaced) => replaced ? this.ensure() : void 0).catch(() => {
+        }));
+        return this.send(method, params);
+      }
+      async send(method, params) {
         const s = await this.ensure();
         const id = this.nextId++;
         const ms = Number(process.env.DIAGENT_RPC_TIMEOUT_MS) > 0 ? Number(process.env.DIAGENT_RPC_TIMEOUT_MS) : 6e4;
@@ -38391,7 +38445,7 @@ var init_cli = __esm({
         console.error("usage: cli.ts open <file.drawio>");
         process.exit(2);
       }
-      const daemon2 = new DaemonClient();
+      const daemon2 = new DaemonClient({ checkBuild: true });
       try {
         const { url: url2 } = await daemon2.call("openUrl", { file: isAbsolute2(arg) ? arg : resolve2(arg) });
         console.log(url2);
@@ -38402,7 +38456,7 @@ var init_cli = __esm({
         process.exit(1);
       }
     }
-    daemon = new DaemonClient();
+    daemon = new DaemonClient({ checkBuild: true });
     void daemon.call("ping", {}).catch(() => {
     });
     server = createMcpServer(daemon);
@@ -40721,7 +40775,7 @@ var require_websocket = __commonJS({
     var net = __require("net");
     var querystring = __require("querystring");
     var tls = __require("tls");
-    var { randomBytes: randomBytes4, createHash: createHash5 } = __require("crypto");
+    var { randomBytes: randomBytes4, createHash: createHash7 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -41418,7 +41472,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest = createHash7("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -41803,7 +41857,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash5 } = __require("crypto");
+    var { createHash: createHash7 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -42113,7 +42167,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest = createHash7("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -42234,11 +42288,11 @@ var init_paths = __esm({
 });
 
 // apps/daemon/src/history.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join as join3 } from "node:path";
 function createHistory(dir, max = 200) {
-  const folder = (file2) => join3(dir, createHash("sha256").update(file2).digest("hex").slice(0, 32));
+  const folder = (file2) => join3(dir, createHash2("sha256").update(file2).digest("hex").slice(0, 32));
   const cache = /* @__PURE__ */ new Map();
   function list(file2) {
     let vs = cache.get(file2);
@@ -42260,7 +42314,7 @@ function createHistory(dir, max = 200) {
   }
   function record2(file2, text3, meta3) {
     const vs = list(file2);
-    const sha = createHash("sha256").update(text3).digest("hex");
+    const sha = createHash2("sha256").update(text3).digest("hex");
     if (vs.length > 0 && vs[vs.length - 1].sha === sha) return null;
     mkdirSync2(folder(file2), { recursive: true, mode: 448 });
     const v = { v: (vs[vs.length - 1]?.v ?? 0) + 1, at: Date.now(), author: meta3.author, summary: meta3.summary.slice(0, 200), bytes: Buffer.byteLength(text3), sha };
@@ -42316,12 +42370,12 @@ var init_history = __esm({
 });
 
 // apps/daemon/src/state.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 function createStateStore(dir, delayMs = 300) {
   const timers = /* @__PURE__ */ new Map();
-  const pathOf = (file2) => join4(dir, createHash2("sha256").update(file2).digest("hex").slice(0, 32) + ".json");
+  const pathOf = (file2) => join4(dir, createHash3("sha256").update(file2).digest("hex").slice(0, 32) + ".json");
   function write(file2, data) {
     mkdirSync3(dir, { recursive: true, mode: 448 });
     const path = pathOf(file2);
@@ -43033,8 +43087,8 @@ var init_server3 = __esm({
 
 // apps/daemon/src/daemon.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { createHash as createHash3, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, renameSync as renameSync3, rmdirSync, statSync, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { createHash as createHash4, randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
+import { chmodSync, existsSync, linkSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, realpathSync, renameSync as renameSync3, rmdirSync, statSync as statSync2, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname as dirname3, isAbsolute as isAbsolute3, join as join8, resolve as resolve4 } from "node:path";
 import { createServer as createHttp } from "node:http";
@@ -43122,7 +43176,7 @@ function acquireLock(path) {
       } catch (e) {
         if (e.code !== "EEXIST") throw e;
         try {
-          if (Date.now() - statSync(mutex).mtimeMs > 5e3) rmdirSync(mutex);
+          if (Date.now() - statSync2(mutex).mtimeMs > 5e3) rmdirSync(mutex);
         } catch {
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
@@ -43216,7 +43270,7 @@ async function startDaemon(opts) {
       let dir2;
       try {
         dir2 = realpathSync(folder);
-        if (!statSync(dir2).isDirectory()) throw new Error();
+        if (!statSync2(dir2).isDirectory()) throw new Error();
       } catch {
         throw new Error(`no such folder: ${folder}`);
       }
@@ -43233,7 +43287,7 @@ async function startDaemon(opts) {
   });
   const codes = /* @__PURE__ */ new Map();
   const sessionsFile = join8(dir, "sessions.json");
-  const sha = (v) => createHash3("sha256").update(v).digest("hex");
+  const sha = (v) => createHash4("sha256").update(v).digest("hex");
   const cookies = /* @__PURE__ */ new Set();
   try {
     for (const h of JSON.parse(readFileSync5(sessionsFile, "utf8"))) if (typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) cookies.add(h);
@@ -43269,7 +43323,7 @@ async function startDaemon(opts) {
   async function dispatch(method, params) {
     switch (method) {
       case "ping":
-        return { pid: process.pid };
+        return { pid: process.pid, build: opts.build ?? null };
       case "patch": {
         const parsed = Patch.parse(params);
         const patch = { ...parsed, file: canonFile(parsed.file) };
@@ -43775,8 +43829,8 @@ var init_engine_api = __esm({
 });
 
 // apps/daemon/src/drawio.ts
-import { createHash as createHash4 } from "node:crypto";
-import { createWriteStream, existsSync as existsSync2, mkdirSync as mkdirSync5, readFileSync as readFileSync6, rmSync, renameSync as renameSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import { createWriteStream, existsSync as existsSync2, mkdirSync as mkdirSync5, readFileSync as readFileSync6, rmSync, renameSync as renameSync4, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname4, join as join9, resolve as resolve5, sep as sep2 } from "node:path";
 import { inflateRawSync as inflateRawSync2 } from "node:zlib";
@@ -43834,7 +43888,7 @@ async function download(url2, file2, expectedSha, onProgress) {
     const res = await fetch(url2, { signal: ctl.signal });
     if (!res.ok || !res.body) throw new DrawioError(`HTTP ${res.status} from ${url2}`);
     const total = Number(res.headers.get("content-length")) || DRAWIO_BYTES;
-    const hash2 = createHash4("sha256");
+    const hash2 = createHash5("sha256");
     const out = createWriteStream(file2);
     let got = 0, lastReport = 0;
     for await (const chunk of res.body) {
@@ -43874,7 +43928,7 @@ async function installDrawio(dest, onProgress = () => {
       }
       const age = (() => {
         try {
-          return Date.now() - statSync2(lock).mtimeMs;
+          return Date.now() - statSync3(lock).mtimeMs;
         } catch {
           return 0;
         }
@@ -44016,7 +44070,7 @@ __export(engine_exports, {
 });
 import { createServer as createServer2 } from "node:http";
 import { readFile as readFile2, open as openFile, rename as rename2, mkdir as mkdir2, unlink as unlink2 } from "node:fs/promises";
-import { existsSync as existsSync3, statSync as statSync3, createReadStream } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync4, createReadStream } from "node:fs";
 import { dirname as dirname5, extname as extname2, join as join12, resolve as resolve6, sep as sep3 } from "node:path";
 import { chromium } from "playwright-core";
 async function createEngine(opts = {}) {
@@ -44168,7 +44222,7 @@ var init_engine = __esm({
             return res.end();
           }
           const file2 = resolve6(join12(root, path === "/" ? "index.html" : path));
-          if (!file2.startsWith(root + sep3) || !existsSync3(file2) || statSync3(file2).isDirectory()) {
+          if (!file2.startsWith(root + sep3) || !existsSync3(file2) || statSync4(file2).isDirectory()) {
             res.statusCode = 404;
             return res.end();
           }
@@ -44405,6 +44459,8 @@ var init_engine = __esm({
 
 // apps/daemon/src/main.ts
 var main_exports = {};
+import { createHash as createHash6 } from "node:crypto";
+import { readFileSync as readFileSync7 } from "node:fs";
 async function loadEngine() {
   if (process.env.DIAGENT_FAKE_ENGINE === "1") {
     return new FakeEngine({ delayMs: Number(process.env.DIAGENT_FAKE_DELAY_MS ?? 0) });
@@ -44424,7 +44480,7 @@ async function loadEngine() {
     throw e;
   }
 }
-var idleMinutes, d, shutdown;
+var build, idleMinutes, d, shutdown;
 var init_main = __esm({
   async "apps/daemon/src/main.ts"() {
     "use strict";
@@ -44434,8 +44490,13 @@ var init_main = __esm({
     init_chrome();
     init_status();
     init_assets();
+    try {
+      build = createHash6("sha256").update(readFileSync7(process.argv[1])).digest("hex").slice(0, 16);
+    } catch {
+    }
     idleMinutes = Number(process.env.DIAGENT_IDLE_MINUTES ?? 30);
     d = await startDaemon({
+      build,
       engine: loadEngine,
       // after the lock: a losing daemon must not start Chrome
       httpPort: Number(process.env.DIAGENT_PORT ?? 4806),
@@ -44467,7 +44528,7 @@ var doctor_exports = {};
 __export(doctor_exports, {
   doctor: () => doctor
 });
-import { existsSync as existsSync4, readFileSync as readFileSync7 } from "node:fs";
+import { existsSync as existsSync4, readFileSync as readFileSync8 } from "node:fs";
 import { createRequire } from "node:module";
 import { connect as connect2 } from "node:net";
 import { homedir as homedir5 } from "node:os";
@@ -44481,7 +44542,7 @@ async function doctor() {
   const major = Number(process.versions.node.split(".")[0]);
   major >= MIN_NODE ? line("ok", `Node ${process.versions.node}`) : line("FAIL", `Node ${process.versions.node} is too old; Diagent needs Node ${MIN_NODE} or newer (https://nodejs.org)`);
   try {
-    const v = JSON.parse(readFileSync7(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
+    const v = JSON.parse(readFileSync8(createRequire(import.meta.url).resolve("playwright-core/package.json"), "utf8")).version;
     line("ok", `playwright-core ${v}`);
   } catch {
     line("FAIL", "playwright-core is not installed. Claude Code installs it when it installs the plugin (npm must be on PATH). Reinstall the plugin: claude plugin uninstall diagent@diagent && claude plugin install diagent@diagent");
@@ -44507,7 +44568,7 @@ async function doctor() {
   line("info", up ? `daemon running (${sock})` : `daemon not running; it starts on the first diagram call (home ${process.env.DIAGENT_HOME ?? join13(homedir5(), ".diagent")})`);
   if (!up && existsSync4(statusPath())) {
     try {
-      const st = JSON.parse(readFileSync7(statusPath(), "utf8"));
+      const st = JSON.parse(readFileSync8(statusPath(), "utf8"));
       line(st.state === "error" ? "FAIL" : "info", `last daemon start: ${st.state}: ${st.message}`);
     } catch {
     }

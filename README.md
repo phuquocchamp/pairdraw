@@ -87,7 +87,7 @@ flowchart LR
 
 A `patch_diagram` call runs through these steps:
 
-1. The MCP proxy forwards the call to the daemon, and starts the daemon if none runs.
+1. The MCP proxy forwards the call to the daemon, and starts the daemon if none runs. A daemon left running from an older plugin build is restarted with the new one.
 2. The daemon applies the ops in the engine page through `bridge.js`. On error it rolls back the whole patch.
 3. It writes the file, stores a version, and syncs the change to every open editor tab, where it stays outlined for review.
 4. The agent calls `screenshot` and `get_diagram`, walks the checklist, and patches again or leaves a note.

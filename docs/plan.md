@@ -332,7 +332,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 |---|---|---|
 | **Prototype** | Mục 11 | Cả 4 rủi ro có kết quả rõ (làm được / cần đổi hướng) |
 | **MVP** | Daemon + engine headless, MCP proxy, tab editor trên trình duyệt (chỉ file local, tắt cloud), ship dạng plugin qua marketplace của repo (cài bằng 2 lệnh, có `test:plugin-install`), plugin có skill `diagramming` (checklist theo loại sơ đồ) + 2 hook, ghi chú của agent trên header, preset phím Excalidraw | Agent tạo và sửa được sơ đồ đang mở trong tab, người sửa song song không mất dữ liệu, agent tự kiểm tra và báo lại bằng ghi chú |
-| **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | Đã có: reviewer, xem trước theo patch, diff và khôi phục phiên bản qua MCP, hàng đợi yêu cầu, screenshot có nhãn. Còn: chấp nhận hoặc từ chối từng cell, giao diện lịch sử trong tab, thông báo yêu cầu mới cho agent, bắt tay phiên bản giữa proxy MCP và daemon (daemon cũ đang chạy không biết RPC mới), giữ bản 1 khi lịch sử chạm giới hạn 200 |
+| **v1** | Agent reviewer, thêm checklist theo loại sơ đồ, xem trước thay đổi, diff phiên bản, hàng đợi yêu cầu từ canvas, screenshot có nhãn ID | Đã có: reviewer, xem trước theo patch, diff và khôi phục phiên bản qua MCP, hàng đợi yêu cầu, screenshot có nhãn, bắt tay phiên bản (proxy MCP mới hơn thay daemon cũ đang chạy). Còn: chấp nhận hoặc từ chối từng cell, giao diện lịch sử trong tab, thông báo yêu cầu mới cho agent, giữ bản 1 khi lịch sử chạm giới hạn 200 |
 | **v2** | App Electron (bọc URL tab editor), extension cho VS Code, checklist từ cộng đồng, Windows | |
 
 ## 11. Prototype cần làm trước

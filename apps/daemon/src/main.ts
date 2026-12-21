@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { startDaemon } from "./daemon.ts";
 import { FakeEngine, type EngineApi } from "./engine-api.ts";
 import { resolveDrawio, DrawioError } from "./drawio.ts";
@@ -27,8 +29,15 @@ async function loadEngine(): Promise<EngineApi> {
   }
 }
 
+// Same rule as the MCP proxy (packages/mcp/src/client.ts): the hash of the file the process was started from.
+let build: string | undefined;
+try {
+  build = createHash("sha256").update(readFileSync(process.argv[1])).digest("hex").slice(0, 16);
+} catch {}
+
 const idleMinutes = Number(process.env.DIAGENT_IDLE_MINUTES ?? 30);
 const d = await startDaemon({
+  build,
   engine: loadEngine, // after the lock: a losing daemon must not start Chrome
   httpPort: Number(process.env.DIAGENT_PORT ?? 4806),
   idleMs: idleMinutes * 60_000,

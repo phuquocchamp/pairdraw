@@ -9,7 +9,7 @@ if (process.argv[2] === "open") {
     console.error("usage: cli.ts open <file.drawio>");
     process.exit(2);
   }
-  const daemon = new DaemonClient();
+  const daemon = new DaemonClient({ checkBuild: true });
   try {
     const { url } = await daemon.call<{ url: string }>("openUrl", { file: isAbsolute(arg) ? arg : resolve(arg) });
     console.log(url);
@@ -21,7 +21,7 @@ if (process.argv[2] === "open") {
   }
 }
 
-const daemon = new DaemonClient();
+const daemon = new DaemonClient({ checkBuild: true });
 void daemon.call("ping", {}).catch(() => {}); // connect or auto-start the daemon now; tool calls retry on failure
 const server = createMcpServer(daemon);
 await server.connect(new StdioServerTransport());

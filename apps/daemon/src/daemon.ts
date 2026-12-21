@@ -24,6 +24,7 @@ export interface DaemonOptions {
   idleMs?: number; // shutdown after this long without requests; 0 disables
   onIdle?: () => void; // called after idle shutdown completed
   agentTtlMs?: number; // an MCP session counts as connected this long after its last call (default 10 min)
+  build?: string; // hash of the code this daemon runs; ping returns it so a newer MCP proxy can replace an older daemon
 }
 
 export interface Daemon {
@@ -283,7 +284,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   async function dispatch(method: string, params: any): Promise<unknown> {
     switch (method) {
       case "ping":
-        return { pid: process.pid };
+        return { pid: process.pid, build: opts.build ?? null };
       case "patch": {
         const parsed = Patch.parse(params);
         const patch = { ...parsed, file: canonFile(parsed.file) };

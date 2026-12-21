@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, openSync, readFileSync, mkdirSync, statSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -63,6 +64,23 @@ function readStatus(home: string): { state: string; message: string; at: number 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Hash of the file a daemon is started from (same rule as apps/daemon/src/main.ts); null when it cannot be read.
+export function buildOf(file: string): string | null {
+  try {
+    return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 16);
+  } catch {
+    return null;
+  }
+}
+
+// Whether a daemon of another build should be replaced by this proxy's: only when this proxy's code changed after the
+// daemon started (a plugin update). An older proxy of another session leaves a newer daemon alone, so two sessions
+// never take turns restarting it. An unknown start time keeps the daemon.
+export function shouldReplace(mine: string | null, theirs: string | null | undefined, codeChangedAt: number, daemonStartedAt: number | null): boolean {
+  if (mine === null || theirs === mine || daemonStartedAt === null) return false;
+  return codeChangedAt > daemonStartedAt;
+}
+
 // Connects to the daemon socket, auto-starting a detached daemon when none runs.
 export class DaemonClient {
   private conn?: Socket;
@@ -71,9 +89,11 @@ export class DaemonClient {
   private nextId = 1;
   private home: string;
 
-  constructor(opts: { home?: string; timeoutMs?: number } = {}) {
+  // checkBuild: before the first call, replace a running daemon of an older build (the MCP server sets it).
+  constructor(opts: { home?: string; timeoutMs?: number; checkBuild?: boolean } = {}) {
     this.home = opts.home ?? process.env.DIAGENT_HOME ?? join(homedir(), ".diagent");
     this.timeoutMs = opts.timeoutMs ?? 15_000;
+    if (!opts.checkBuild) this.check = Promise.resolve();
   }
   private timeoutMs: number;
 
@@ -86,10 +106,14 @@ export class DaemonClient {
     });
   }
 
+  private daemonMain(): string {
+    return process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+  }
+
   private spawnDaemon(): void {
     const dir = runDir(this.home);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const main = process.env.DIAGENT_DAEMON_MAIN ?? resolve(here, "../../../apps/daemon/src/main.ts");
+    const main = this.daemonMain();
     const sub = process.env.DIAGENT_DAEMON_SUBCOMMAND; // the plugin bundle is one file: diagent.mjs daemon
     const log = openSync(join(dir, "daemon.log"), "a", 0o600);
     // --home is only a marker so the process can be found with ps/pgrep.
@@ -134,6 +158,39 @@ export class DaemonClient {
     const st = readStatus(this.home);
     if (st && st.at >= t0 && st.state !== "error") throw new Error(`diagent daemon is still starting (${st.message}); try again in a minute`);
     throw new Error(`cannot reach diagent daemon: ${(lastErr as Error)?.message}`);
+  }
+
+  private check?: Promise<unknown>;
+
+  // Once per client: a daemon left running from before a plugin update does not know the new tools. Stop it (SIGTERM:
+  // it saves and closes Chrome; open tabs reconnect) so the next connect starts this build.
+  private async replaceOlderDaemon(): Promise<boolean> {
+    const main = this.daemonMain();
+    const mine = buildOf(main);
+    if (mine === null) return false;
+    const r = await this.send<{ pid: number; build?: string | null }>("ping", {});
+    if (!r || typeof r.pid !== "number" || r.pid === process.pid || r.build === mine) return false;
+    const started = startTime(r.pid);
+    const startedAt = started === null ? NaN : Date.parse(started);
+    let changedAt = 0;
+    try {
+      changedAt = statSync(main).mtimeMs;
+    } catch {}
+    if (!shouldReplace(mine, r.build, changedAt, Number.isNaN(startedAt) ? null : startedAt)) {
+      console.error("diagent: the running daemon is another build; it is newer than this session's plugin, so it is kept");
+      return false;
+    }
+    console.error(`diagent: the running daemon (pid ${r.pid}) is an older build; restarting it`);
+    try {
+      process.kill(r.pid, "SIGTERM");
+    } catch {
+      return false;
+    }
+    const end = Date.now() + 15_000;
+    while (pidAlive(r.pid) && Date.now() < end) await sleep(100);
+    this.conn?.destroy();
+    this.conn = undefined;
+    return true;
   }
 
   private async ensure(): Promise<Socket> {
@@ -181,6 +238,15 @@ export class DaemonClient {
   }
 
   async call<T = any>(method: string, params: unknown): Promise<T> {
+    // Every call waits for the one check, so none goes to a daemon that is being replaced. A failed check is ignored.
+    await (this.check ??= this.ensure()
+      .then(() => this.replaceOlderDaemon())
+      .then((replaced) => (replaced ? this.ensure() : undefined))
+      .catch(() => {}));
+    return this.send<T>(method, params);
+  }
+
+  private async send<T>(method: string, params: unknown): Promise<T> {
     const s = await this.ensure();
     const id = this.nextId++;
     const ms = Number(process.env.DIAGENT_RPC_TIMEOUT_MS) > 0 ? Number(process.env.DIAGENT_RPC_TIMEOUT_MS) : 60_000;
