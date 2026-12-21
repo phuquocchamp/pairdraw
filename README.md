@@ -1,14 +1,16 @@
+<a id="readme-top"></a>
+
+<div align="center">
+
+<img src="assets/marketing/png/github-social-1280x640.png" alt="Pairdraw: draw diagrams with an AI pair" width="100%">
+
+# <img src="assets/brand/svg/icon.svg" alt="" width="32" height="32"> Pairdraw
+
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue)](plugin/LICENSE)
 [![Node](https://img.shields.io/badge/Node-22+-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![MCP](https://img.shields.io/badge/MCP-stdio_proxy_%2B_local_daemon-6E56CF)](https://modelcontextprotocol.io)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white)](https://code.claude.com)
 [![draw.io](https://img.shields.io/badge/draw.io-32.8.3-F08705?logo=diagramsdotnet&logoColor=white)](https://github.com/jgraph/drawio)
-
-<a id="readme-top"></a>
-
-<div align="center">
-
-# Pairdraw
 
 **draw.io for AI agents: patch, self-check, review live.**
 
@@ -111,7 +113,7 @@ A `patch_diagram` call runs through these steps:
 ```
 pairdraw/
 ├── .claude-plugin/
-│   └── marketplace.json       # Lets `claude plugin marketplace add phuquocchamp/diagent` find the plugin
+│   └── marketplace.json       # Lets `claude plugin marketplace add phuquocchamp/pairdraw` find the plugin
 ├── plugin/                    # The installed plugin; must not reference anything outside itself
 │   ├── .claude-plugin/        # plugin.json manifest
 │   ├── .mcp.json              # The `pairdraw` MCP server: node server/pairdraw.mjs mcp
@@ -148,10 +150,10 @@ pairdraw/
 
 1. Install the plugin:
    ```sh
-   claude plugin marketplace add phuquocchamp/diagent
+   claude plugin marketplace add phuquocchamp/pairdraw
    claude plugin install pairdraw@pairdraw
    ```
-   Inside a Claude Code session the same two steps are `/plugin marketplace add phuquocchamp/diagent` and `/plugin install pairdraw@pairdraw`.
+   Inside a Claude Code session the same two steps are `/plugin marketplace add phuquocchamp/pairdraw` and `/plugin install pairdraw@pairdraw`.
 
 2. Run `/reload-plugins` (or start a new session) and check `/mcp`:
    ```
@@ -253,7 +255,7 @@ Nothing blocks the end of a turn. Only the PreToolUse guard denies actions, and 
 ### Run from a clone
 
 ```sh
-git clone https://github.com/phuquocchamp/diagent.git && cd diagent
+git clone https://github.com/phuquocchamp/pairdraw.git && cd pairdraw
 git submodule update --init      # vendor/drawio, so no download is needed
 pnpm install
 claude --plugin-dir ./plugin     # run the plugin in place; /mcp shows plugin:pairdraw:pairdraw
@@ -299,6 +301,6 @@ Apache-2.0, see [`plugin/LICENSE`](plugin/LICENSE) and [`NOTICE`](NOTICE). draw.
 
 Project maintainer: [@phuquocchamp](https://github.com/phuquocchamp)
 
-Project Link: [https://github.com/phuquocchamp/diagent](https://github.com/phuquocchamp/diagent)
+Project Link: [https://github.com/phuquocchamp/pairdraw](https://github.com/phuquocchamp/pairdraw)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

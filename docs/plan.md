@@ -307,11 +307,11 @@ Plugin cài từ marketplace được copy vào `~/.claude/plugins/cache/<market
 **Cài đặt (người dùng):**
 
 ```
-claude plugin marketplace add phuquocchamp/diagent
+claude plugin marketplace add phuquocchamp/pairdraw
 claude plugin install pairdraw@pairdraw
 ```
 
-Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin install pairdraw@pairdraw`. Cập nhật: `claude plugin update pairdraw@pairdraw`. Gỡ: `claude plugin uninstall pairdraw@pairdraw`.
+Trong session: `/plugin marketplace add phuquocchamp/pairdraw` rồi `/plugin install pairdraw@pairdraw`. Cập nhật: `claude plugin update pairdraw@pairdraw`. Gỡ: `claude plugin uninstall pairdraw@pairdraw`.
 
 **Kiểm thử bản đóng gói (dev):**
 
@@ -345,7 +345,7 @@ Trong session: `/plugin marketplace add phuquocchamp/diagent` rồi `/plugin ins
 
 ## 12. Câu hỏi còn mở
 
-- Mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí). License đã chốt: Apache-2.0 (file `LICENSE` ở gốc repo), marketplace ở `phuquocchamp/diagent` (2026-12-12).
+- Mô hình phát hành (mã nguồn mở hoàn toàn hay có bản trả phí). License đã chốt: Apache-2.0 (file `LICENSE` ở gốc repo), marketplace ở `phuquocchamp/pairdraw` (2026-12-12).
 - Người dùng mục tiêu đầu tiên: dev dùng Claude Code viết tài liệu kiến trúc, hay rộng hơn.
 - Chromium: chỉ dùng Chrome đã cài, hay luôn tải bản riêng (khoảng 150 MB) để ổn định.
 - Lịch sử phiên bản: tạm đặt ở `~/.pairdraw/history/` (theo máy, không vào repo). Cần quyết định có thêm tuỳ chọn lưu trong repo (`.pairdraw/history/`) để commit hay không.
