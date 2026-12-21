@@ -110,3 +110,19 @@ describe('editor shell', () => {
     await context.close();
   });
 });
+
+describe('More Shapes', () => {
+  it('opens the full dialog with previews, without leaving 127.0.0.1', async () => {
+    const { context, page, requests } = await load(browser);
+    const before = requests.length;
+    await page.click('text=More Shapes');
+    await page.waitForTimeout(1500);
+    const box = (await page.locator('.geDialog').last().boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(600); // offline drawio would show 408 x 308
+    expect(box.height).toBeGreaterThanOrEqual(400);
+    expect(await page.locator('.geDialog').last().locator('text=Standard').count()).toBeGreaterThan(0);
+    expect(requests.slice(before).filter((u) => !u.startsWith(BASE))).toEqual([]);
+    await page.screenshot({ path: `${EVIDENCE}11-more-shapes.png` });
+    await context.close();
+  });
+});

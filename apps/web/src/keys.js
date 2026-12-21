@@ -333,6 +333,15 @@
       });
     });
 
+    moveZoom(ui);
+
+    // drawio shows the small checkbox-only More Shapes dialog when offline (always, in Diagent). The full
+    // dialog with previews needs no network either: its thumbnails ship with drawio.
+    actions.get('shapes').funct = function () {
+      var dlg = new MoreShapesDialog(ui, true);
+      var size = MoreShapesDialog.getSize(dlg, 680, 480);
+      ui.showDialog(dlg.container, size.width, size.height, true, true);
+    };
     if (preset === 'excalidraw') addToolGroup(ui);
 
     window.diagentUi = ui;
@@ -451,6 +460,60 @@
     resize.observe(ui.toolbarContainer);
     var endGroup = ui.toolbarContainer.querySelector('.geToolbarEnd');
     if (endGroup) resize.observe(endGroup);
+  }
+
+  // drawio's zoom input and zoom in/out buttons move from the toolbar to a vertical group at the bottom
+  // left of the canvas (the same elements, so typing a zoom and the zoom menu still work).
+  var ZOOM_CSS = [
+    '.dg-zoom { grid-column: 3; grid-row: 3; align-self: end; justify-self: start; margin: 0 0 16px 12px; z-index: 2; width: 48px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 6px; background: light-dark(var(--card-color), var(--dark-card-color)); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }',
+    '.dg-zoom > .geButton { width: 48px !important; height: 30px; margin: 0; padding: 0; border-radius: 0; background-position: center; }',
+    '.dg-zoom > .geZoomInput { box-sizing: border-box; height: 28px; text-align: center; font-size: 12px; background-image: none !important; border-style: solid none; border-width: 1px; border-color: light-dark(var(--border-color), var(--dark-border-color)); }',
+  ].join('\n');
+
+  function moveZoom(ui) {
+    var style = document.createElement('style');
+    style.textContent = ZOOM_CSS;
+    document.head.appendChild(style);
+    var box = document.createElement('div');
+    box.className = 'dg-zoom';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Zoom');
+    ui.diagramContainer.parentNode.appendChild(box); // .geEditor, the CSS grid: same cell as the canvas
+
+    var byTitle = function (row, key) {
+      var label = mxResources.get(key);
+      return Array.prototype.filter.call(row.querySelectorAll('.geButton'), function (b) {
+        return (b.getAttribute('title') || '').indexOf(label) === 0;
+      })[0];
+    };
+    // drawio may rebuild the toolbar: whenever its zoom items are back in it, move them out again
+    function place() {
+      var row = ui.toolbarContainer;
+      var input = row.querySelector('.geZoomInput');
+      if (!input) return;
+      var zoomIn = byTitle(row, 'zoomIn'), zoomOut = byTitle(row, 'zoomOut');
+      [input, zoomIn, zoomOut].forEach(function (e) {
+        // the separator after each zoom item goes too
+        var next = e && e.nextElementSibling;
+        if (next && next.className === 'geSeparator') next.parentNode.removeChild(next);
+      });
+      box.textContent = '';
+      [zoomIn, input, zoomOut].forEach(function (e) { if (e) box.appendChild(e); });
+    }
+    place();
+    new MutationObserver(place).observe(ui.toolbarContainer, { childList: true, subtree: true });
+
+    // drawio opens the zoom menu below the input, which is off screen at the bottom of the canvas:
+    // move it beside the group, bottom aligned, inside the window
+    // (drawio calls setCurrentMenu right after it opens a menu for an element)
+    var setCurrentMenu = ui.setCurrentMenu;
+    ui.setCurrentMenu = function (menu, elt) {
+      setCurrentMenu.apply(this, arguments);
+      if (elt == null || elt.parentNode !== box || menu == null || menu.div == null) return;
+      var r = box.getBoundingClientRect(), h = menu.div.offsetHeight;
+      menu.div.style.left = (r.right + 6) + 'px';
+      menu.div.style.top = Math.max(8, Math.min(r.bottom - h, window.innerHeight - h - 8)) + 'px';
+    };
   }
 
   window.diagentOnUi(register);

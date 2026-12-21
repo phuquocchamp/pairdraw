@@ -287,6 +287,47 @@ describe('Excalidraw preset (default)', () => {
     expect(await graphEval(page, (g) => g.getSelectionCount())).toBe(2);
   });
 
+  it('zoom controls sit at the bottom left of the canvas, stacked: zoom in, zoom level, zoom out', async () => {
+    const z = await page.evaluate(() => {
+      const box = document.querySelector('.dg-zoom')!;
+      const canvas = (window as any).diagentUi.diagramContainer.getBoundingClientRect();
+      const r = box.getBoundingClientRect();
+      const kids = [...box.children].map((e) => ({ input: e.classList.contains('geZoomInput'), title: e.getAttribute('title') ?? '', top: e.getBoundingClientRect().top }));
+      return { kids, left: r.left - canvas.left, bottom: canvas.bottom - r.bottom, inToolbar: document.querySelector('.geToolbarContainer .geZoomInput') != null };
+    });
+    expect(z.inToolbar).toBe(false);
+    expect(z.kids.map((k) => k.input)).toEqual([false, true, false]);
+    expect(z.kids[0].title).toMatch(/^Zoom In/i);
+    expect(z.kids[2].title).toMatch(/^Zoom Out/i);
+    expect(z.kids[0].top).toBeLessThan(z.kids[1].top);
+    expect(z.kids[1].top).toBeLessThan(z.kids[2].top);
+    expect(z.left).toBeGreaterThan(0);
+    expect(z.left).toBeLessThan(40);
+    expect(z.bottom).toBeGreaterThan(0);
+    expect(z.bottom).toBeLessThan(40);
+
+    const scale = () => graphEval(page, (g) => g.view.scale);
+    // drawio applies zoom clicks after a delay (about a second): wait for the scale to change
+    const settle = (more: boolean) => page.waitForFunction((m) => { const s = (window as any).diagentUi.editor.graph.view.scale; return m ? s > 1 : s < 1; }, more, { timeout: 5000 });
+    await page.click('.dg-zoom > a.geButton >> nth=0');
+    await settle(true);
+    expect(await page.inputValue('.dg-zoom .geZoomInput')).toBe(`${Math.round((await scale()) * 100)}%`);
+    await page.click('.dg-zoom > a.geButton >> nth=1');
+    await page.click('.dg-zoom > a.geButton >> nth=1');
+    await settle(false);
+    await page.waitForTimeout(300); // the zoom input updates after the view
+    await page.screenshot({ path: `${EVIDENCE}09-zoom-bottom-left.png` });
+    await page.click('.dg-zoom .geZoomInput'); // drawio's zoom menu, fully on screen
+    await page.waitForTimeout(100);
+    const menu = (await page.locator('.mxPopupMenu').last().boundingBox())!;
+    const group = (await page.locator('.dg-zoom').boundingBox())!;
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(900);
+    expect(menu.x).toBeGreaterThanOrEqual(group.x + group.width); // beside the group, not over it
+    await page.screenshot({ path: `${EVIDENCE}10-zoom-menu.png` });
+    await page.keyboard.press('Escape');
+  });
+
   it('Tab and Shift+Tab cycle rectangle, rhombus, ellipse', async () => {
     await page.keyboard.press('r');
     await page.keyboard.press('Enter');

@@ -124,7 +124,7 @@ describe("header: file name, save state, notes badge", () => {
         expect(b.group.left).toBeGreaterThanOrEqual(b.main);
         expect(b.group.right).toBeLessThanOrEqual(b.end.left);
       }
-      expect(b.up).toBe(width <= 1440); // 1440: 714 + 380 + 327 px do not fit the 1392 px row
+      expect(b.up).toBe(width < 1440); // with zoom at the canvas corner, 1440 fits; 1280 (1232 px row) does not
       await page.screenshot({ path: join(EVIDENCE, `tool-group-${width}.png`), clip: { x: 0, y: 0, width, height: 80 } });
     }
     await context.close();
