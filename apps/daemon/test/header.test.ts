@@ -65,7 +65,7 @@ describe("header: file name, save state, notes badge", () => {
     await dark.context.close();
   });
 
-  it("puts the agent pill and the notes badge in the toolbar row, and the header has no collapse chevron", async () => {
+  it("puts the save state, the agent pill and the notes badge in the toolbar row, and the header stays collapsed with no chevron", async () => {
     const file = join(dir, "collapse.drawio");
     writeFileSync(file, MESSY);
     const { page, context } = await openTab(browser, live.l!.daemon, file);
@@ -77,11 +77,13 @@ describe("header: file name, save state, notes badge", () => {
 
     // only fullscreen and format remain in the end group
     expect(await page.locator(".geToolbarEnd > a.geButton").count()).toBe(2);
-    // drawio collapses from a stored setting, on small screens and in fullscreen: the header stays expanded
-    await page.evaluate(() => (window as any).diagentSync.ui.setCompactMode(true));
+    expect(await page.locator(".dg-save").evaluate((e) => e.parentElement!.classList.contains("dg-right"))).toBe(true);
+    // collapsed on open, and drawio's own expand (stored setting, leaving fullscreen) is overridden
+    await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
+    await page.evaluate(() => (window as any).diagentSync.ui.setCompactMode(false));
     await page.waitForTimeout(400);
-    expect(await page.evaluate(() => (window as any).diagentSync.ui.compactMode)).toBe(false);
-    expect(await page.locator(".geFilename").isVisible()).toBe(true);
+    expect(await page.evaluate(() => (window as any).diagentSync.ui.compactMode)).toBe(true);
+    expect(await page.locator(".geFilename").isVisible()).toBe(false);
     expect(await page.locator(".dg-save").isVisible()).toBe(true);
 
     await page.locator(".dg-notes").click();

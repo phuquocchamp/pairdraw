@@ -1,7 +1,7 @@
 // Header of the tab editor (appended to PreConfig.js after sync.js; runtime only, vendor/drawio is untouched).
-//   Title spot: real file name (full path on hover) and the save state.
-//   Right of the toolbar row, before drawio's fullscreen/format buttons: agent status pill and the agent notes badge
-//   with its panel. The header never collapses (drawio's ^ is removed).
+//   Title spot: real file name (full path on hover), hidden: the header stays collapsed and drawio's ^ is removed.
+//   Right of the toolbar row, before drawio's fullscreen/format buttons: save state, agent status pill and the agent
+//   notes badge with its panel.
 // Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
 // Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
 (function () {
@@ -13,7 +13,7 @@
     // drawio's own "Unsaved changes" status: the daemon saves, our state replaces it
     '.geStatus { display: none !important; }',
     '.geFilename { cursor: default !important; }',
-    '.dg-save { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-size: 12px; vertical-align: 3px; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
+    '.dg-save { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: light-dark(var(--secondary-text-color), var(--dark-secondary-text-color)); }',
     '.dg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; box-sizing: border-box; background: currentColor; }',
     '.dg-save[data-state="saved"] .dg-dot { background: light-dark(#8a8f98, #6b7280); }',
     '.dg-save[data-state="saving"] .dg-dot { background: light-dark(#c98a00, #e0a526); }',
@@ -59,7 +59,7 @@
 
     var name = S.file.split('/').pop();
 
-    // ---- title spot: file name, path on hover, save state ----
+    // ---- title spot: file name, path on hover; save state (shown in the toolbar row) ----
     var saveEl = el('span', 'dg-save');
     saveEl.setAttribute('role', 'status');
     saveEl.setAttribute('aria-live', 'polite');
@@ -71,7 +71,6 @@
       if (!ui.fname) return;
       ui.fname.textContent = name;
       ui.fname.setAttribute('title', S.file);
-      if (!saveEl.parentNode) ui.fname.parentNode.appendChild(saveEl);
       document.title = name + ' - ' + ui.editor.appName;
     }
     var descriptorChanged = ui.descriptorChanged;
@@ -101,8 +100,8 @@
       tbFirst.parentNode.removeChild(tbFirst);
     }
 
-    // The header stays expanded so the file name and save state always show: drop drawio's collapse chevron.
-    // Also forced on setCompactMode, as drawio collapses from a stored setting, on small screens and in fullscreen.
+    // The header stays collapsed (the rail and the tab title already name the file): drop drawio's collapse chevron.
+    // Also forced on setCompactMode, as drawio expands from a stored setting and on leaving fullscreen.
     var endGroup = ui.toolbarContainer.querySelector('.geToolbarEnd');
     if (endGroup) Array.prototype.slice.call(endGroup.querySelectorAll('a.geButton')).forEach(function (b) {
       var bg = b.style.backgroundImage;
@@ -110,9 +109,9 @@
     });
     var setCompactMode = ui.setCompactMode;
     ui.setCompactMode = function (active, remember, delay) {
-      return setCompactMode.call(this, false, remember, delay);
+      return setCompactMode.call(this, true, remember, delay);
     };
-    if (ui.compactMode) ui.setCompactMode(false, true);
+    if (!ui.compactMode) ui.setCompactMode(true, true);
 
     // ---- right side of the menubar row ----
     var right = el('div', 'dg-right');
@@ -133,6 +132,7 @@
     panel.hidden = true;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Agent notes');
+    right.appendChild(saveEl);
     right.appendChild(pill);
     right.appendChild(badge);
     // drawio adds its end group (fullscreen, format) to the toolbar and may rebuild the toolbar
