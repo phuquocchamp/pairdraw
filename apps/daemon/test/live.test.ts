@@ -129,6 +129,23 @@ describe("live sync", () => {
     await t2.context.close();
   });
 
+  it("page view and grid toggled in a tab are saved in the file and kept on reopen", async () => {
+    const file = join(dir, "view.drawio");
+    writeFileSync(file, BASE_XML(node("a", "A", 40, 40)));
+    const t1 = await openTab(browser, live.daemon, file);
+    const view = (p: typeof t1.page) => p.evaluate(() => { const g = (window as any).diagentSync.ui.editor.graph; return { page: g.pageVisible, grid: g.isGridEnabled() }; });
+    expect(await view(t1.page)).toEqual({ page: true, grid: true });
+    await t1.page.evaluate(() => { const a = (window as any).diagentSync.ui.actions; a.get("pageView").funct(); a.get("grid").funct(); });
+    const onDisk = await until(() => readFileSync(file, "utf8"), (x) => x.includes('page="0"') && x.includes('grid="0"'), 5000);
+    expect(onDisk).toContain('page="0"');
+    expect(onDisk).toContain('grid="0"');
+    await t1.context.close();
+    const t2 = await openTab(browser, live.daemon, file);
+    expect(await view(t2.page)).toEqual({ page: false, grid: false });
+    expect(await t2.page.evaluate(() => (window as any).diagentSync.stats)).toMatchObject({ resyncs: 0, errors: [] });
+    await t2.context.close();
+  });
+
   it("external file rewrite reloads all tabs", async () => {
     const file = join(dir, "ext.drawio");
     writeFileSync(file, BASE_XML(node("a", "old", 40, 40)));

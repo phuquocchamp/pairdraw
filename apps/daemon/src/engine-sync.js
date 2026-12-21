@@ -2,6 +2,8 @@
 // mutation (tab diff, agent patch, reload), inside its per-file queue, so the shadow always equals the page.
 // Same idea as drawio's embed diff sync (embedShadowPages): diffPages(shadow, current), patch with DrawioFile.patch.
 (function () {
+  // Page view and grid are saved in the file: diff them like the tab does (sync.js), not as drawio's per-user view state.
+  EditorUi.prototype.viewStateProperties = Object.assign({}, EditorUi.prototype.viewStateProperties, { pageVisible: true, gridEnabled: true });
   var shadow = null;
   function ui() { return window.__diagentUi; }
   function snap() { return ui().clonePages(ui().pages); }

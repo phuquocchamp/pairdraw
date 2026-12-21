@@ -271,6 +271,11 @@
       var save = ui.actions.get('save');
       if (save) save.funct = function () {};
       model.addListener(mxEvent.CHANGE, onLocalChange);
+      // Page view and grid are saved in the file (page="0", grid="0"), but drawio's diff sync leaves them out as
+      // per-user view settings, and toggles them outside the model. The engine adds them too (engine-sync.js).
+      ui.viewStateProperties = Object.assign({}, ui.viewStateProperties, { pageVisible: true, gridEnabled: true });
+      ui.addListener('pageViewChanged', onLocalChange);
+      ui.addListener('gridEnabledChanged', onLocalChange);
       graph.getSelectionModel().addListener(mxEvent.CHANGE, sendSelection);
       ui.editor.addListener('pageSelected', sendSelection);
       connect();
