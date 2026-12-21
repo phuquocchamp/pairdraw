@@ -34,6 +34,7 @@ Ask Claude *"draw the order flow as an AWS event-driven diagram"* and it edits a
         <li><a href="#-built-with">Built With</a></li>
       </ul>
     </li>
+    <li><a href="#%EF%B8%8F-gallery">Gallery</a></li>
     <li><a href="#%EF%B8%8F-project-structure">Project Structure</a></li>
     <li>
       <a href="#-getting-started">Getting Started</a>
@@ -105,6 +106,20 @@ A `patch_diagram` call runs through these steps:
 | Agent guidance | Skills `diagramming` (checklists for flowchart, sequence, ER, C4, AWS, BPMN), `review`, `doctor`; agent `diagram-reviewer` |
 | Distribution | Claude Code plugin + marketplace; one bundled `pairdraw.mjs` built with esbuild |
 | Tests | [Vitest](https://vitest.dev) unit suites, jsdom UI tests, a real plugin install into a throwaway Claude config |
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## 🖼️ Gallery
+
+Diagrams drawn with Pairdraw. Each is an animated SVG export: the dashed flows move, and the draw.io source is embedded, so the file opens again in draw.io for editing.
+
+**Serverless e-commerce on AWS (v2):** Multi-AZ, RDS Proxy, Stripe payments through EventBridge and SQS, AWS Backup.
+
+<img src="diagrams/aws-serverless-ecommerce.svg" alt="Serverless e-commerce web app on AWS, with animated request flows" width="100%">
+
+**Three-tier e-commerce on AWS:**
+
+<img src="diagrams/aws-ecommerce-3tier.svg" alt="Three-tier e-commerce web app on AWS, with animated request flows" width="100%">
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
