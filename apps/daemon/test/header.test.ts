@@ -122,7 +122,7 @@ describe("header: file name, save state, notes badge", () => {
       const b = await layout();
       expect(b.floating).toBe(true);
       expect(b.row.height).toBe(0); // no toolbar row
-      expect(b.canvas.top).toBeLessThanOrEqual(b.bar.bottom + 1); // the canvas starts right under the menubar
+      expect(b.canvas.top).toBeLessThanOrEqual(b.bar.bottom + 11); // the canvas starts under the menubar and its 10px gutter
       expect(b.group.top - b.canvas.top).toBeGreaterThanOrEqual(8); // on the canvas, near its top
       expect(b.group.top - b.canvas.top).toBeLessThan(20);
       expect(Math.abs((b.group.left + b.group.right) / 2 - (b.canvas.left + b.canvas.right) / 2)).toBeLessThan(4); // centered

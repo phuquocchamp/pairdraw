@@ -22,6 +22,14 @@
     '.geMenubarContainer { position: relative; }',
     // with the tool group floating on the canvas (keys.js) the toolbar row is empty: drop the row
     '.geEditor.dg-float-tools > .geToolbarContainer { display: none !important; }',
+    // the hidden toolbar row drew the line above the canvas: the menubar draws it instead
+    '.geEditor.dg-float-tools > .geMenubarContainer { box-sizing: border-box; border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); }',
+    // 10px workspace strip above and left of the canvas, as wide as the scrollbar gutters right and below it.
+    // Margins as for drawio's rulers, so mouse coordinates stay right; the shadows paint the strips.
+    '.geEditor.dg-float-tools > .geDiagramContainer:not(.geRulerContainer) { --dg-gutter: light-dark(var(--workspace-color), var(--ge-dark-panel-color)); margin: 10px 0 0 0; box-shadow: 0 -10px 0 0 var(--dg-gutter), -10px 0 0 0 var(--dg-gutter), -10px -10px 0 0 var(--dg-gutter); }',
+    // keeps the floating tool group 10px below the canvas edge and centered on it: keys.js centers it on columns
+    // 2 to 4 for a canvas that reaches 10px into column 2, this canvas starts at column 3
+    '.geEditor.dg-float-tools:has(> .geDiagramContainer:not(.geRulerContainer)) > .dg-tools-wrap.dg-tools-float { grid-column: 3; margin-top: 20px; }',
     '.geMenubarContainer > .geToolbarEnd { position: absolute; right: 4px; top: 0; bottom: 0; margin: 0; display: flex; align-items: center; }',
     '.dg-right { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-size: 12px; white-space: nowrap; }',
     '.dg-pill, .dg-notes { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; box-sizing: border-box; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 4px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; }',
