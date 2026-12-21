@@ -1,7 +1,7 @@
 // Header of the tab editor (appended to PreConfig.js after sync.js; runtime only, vendor/drawio is untouched).
 //   Title spot: real file name (full path on hover) and the save state.
-//   Right of the toolbar row, before drawio's fullscreen/format/collapse buttons: agent status pill and the agent
-//   notes badge with its panel. Not in the menubar row: collapsing the header (^) hides that row.
+//   Right of the toolbar row, before drawio's fullscreen/format buttons: agent status pill and the agent notes badge
+//   with its panel. The header never collapses (drawio's ^ is removed).
 // Needs window.diagentSync from sync.js, so it does nothing in the standalone editor (no ?file=).
 // Brand: the Agent green is used for the agent dot only, never for text. Fonts and sizes follow drawio.
 (function () {
@@ -101,6 +101,19 @@
       tbFirst.parentNode.removeChild(tbFirst);
     }
 
+    // The header stays expanded so the file name and save state always show: drop drawio's collapse chevron.
+    // Also forced on setCompactMode, as drawio collapses from a stored setting, on small screens and in fullscreen.
+    var endGroup = ui.toolbarContainer.querySelector('.geToolbarEnd');
+    if (endGroup) Array.prototype.slice.call(endGroup.querySelectorAll('a.geButton')).forEach(function (b) {
+      var bg = b.style.backgroundImage;
+      if (bg.indexOf(Editor.chevronUpImage) >= 0 || bg.indexOf(Editor.chevronDownImage) >= 0) b.parentNode.removeChild(b);
+    });
+    var setCompactMode = ui.setCompactMode;
+    ui.setCompactMode = function (active, remember, delay) {
+      return setCompactMode.call(this, false, remember, delay);
+    };
+    if (ui.compactMode) ui.setCompactMode(false, true);
+
     // ---- right side of the menubar row ----
     var right = el('div', 'dg-right');
     var pill = el('span', 'dg-pill');
@@ -122,7 +135,7 @@
     panel.setAttribute('aria-label', 'Agent notes');
     right.appendChild(pill);
     right.appendChild(badge);
-    // drawio adds its end group (fullscreen, format, collapse) to the toolbar and may rebuild the toolbar
+    // drawio adds its end group (fullscreen, format) to the toolbar and may rebuild the toolbar
     function place() {
       var end = ui.toolbarContainer.querySelector('.geToolbarEnd');
       if (end && right.parentNode !== end) end.insertBefore(right, end.firstChild);

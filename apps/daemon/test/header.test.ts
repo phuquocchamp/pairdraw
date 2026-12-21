@@ -65,7 +65,7 @@ describe("header: file name, save state, notes badge", () => {
     await dark.context.close();
   });
 
-  it("puts the agent pill and the notes badge in the toolbar row, so they stay visible when the header collapses", async () => {
+  it("puts the agent pill and the notes badge in the toolbar row, and the header has no collapse chevron", async () => {
     const file = join(dir, "collapse.drawio");
     writeFileSync(file, MESSY);
     const { page, context } = await openTab(browser, live.l!.daemon, file);
@@ -75,19 +75,22 @@ describe("header: file name, save state, notes badge", () => {
     expect(await page.locator(".dg-pill").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
     expect(await page.locator(".dg-notes").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("4px");
 
-    // the chevron (last button of the end group) collapses the menubar row
-    await page.locator(".geToolbarEnd > a.geButton").last().click();
-    await until(() => page.evaluate(() => (window as any).diagentSync.ui.compactMode), (c) => c === true);
-    await page.waitForTimeout(400); // the collapse transition
-    expect(await page.locator(".dg-pill").isVisible()).toBe(true);
-    expect(await page.locator(".dg-notes").isVisible()).toBe(true);
+    // only fullscreen and format remain in the end group
+    expect(await page.locator(".geToolbarEnd > a.geButton").count()).toBe(2);
+    // drawio collapses from a stored setting, on small screens and in fullscreen: the header stays expanded
+    await page.evaluate(() => (window as any).diagentSync.ui.setCompactMode(true));
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => (window as any).diagentSync.ui.compactMode)).toBe(false);
+    expect(await page.locator(".geFilename").isVisible()).toBe(true);
+    expect(await page.locator(".dg-save").isVisible()).toBe(true);
+
     await page.locator(".dg-notes").click();
     const badge = (await page.locator(".dg-notes").boundingBox())!;
     const panel = (await page.locator(".dg-panel").boundingBox())!;
     expect(panel.y).toBeGreaterThan(badge.y + badge.height);
     expect(panel.y).toBeLessThan(badge.y + badge.height + 20);
     await page.keyboard.press("Escape");
-    await page.screenshot({ path: join(EVIDENCE, "header-collapsed.png") });
+    await page.screenshot({ path: join(EVIDENCE, "header-no-collapse.png") });
     await context.close();
   });
 
