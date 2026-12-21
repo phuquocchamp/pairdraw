@@ -40,7 +40,8 @@
     '.geEditor > div.geFormatContainer { width: var(--dg-fmt-w, 240px); }',
     '.dg-fmt-split { grid-column: 4; grid-row: 3; justify-self: start; width: 8px; margin-left: -4px; z-index: 2; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity 0.1s linear 0.1s; background: linear-gradient(light-dark(var(--dark-accent-text-color), var(--accent-text-color)), light-dark(var(--dark-accent-text-color), var(--accent-text-color))) no-repeat center/2px 100%; }',
     '.dg-fmt-split:hover, .dg-fmt-split[data-drag="true"] { opacity: 1; }',
-    '.dg-fmt-split[hidden] { display: none; }'
+    '.dg-fmt-split[hidden] { display: none; }',
+    '.geEditor.dg-fmt-wide .geFormatContainer div:has(> .geStyleButton) { text-align: center; }'
   ].join('\n');
 
   function el(tag, cls, text) {
@@ -212,7 +213,76 @@
       if (w == null) grid.style.removeProperty('--dg-fmt-w');
       else grid.style.setProperty('--dg-fmt-w', Math.round(Math.max(MIN, Math.min(maxW(), w))) + 'px');
       ui.refresh(true); // the canvas has a new size
+      fit();
     }
+
+    // drawio lays out Diagram/Style/Text/Arrange for 240px with fixed px lefts and widths, so a wider panel left them
+    // in a 240px column. fit() measures drawio's own layout and widens it: in each row that reaches the right edge,
+    // selects, text buttons and tables share the extra width and the controls after them move right; a row without
+    // one keeps its group at the left edge (a label) and moves its other groups (an input with its stepper) right.
+    var CONTENT = 219, RIGHT = 212; // content width and right edge of the controls at 240px
+    function fit() {
+      Array.prototype.forEach.call(ui.formatContainer.children, function (content) {
+        if (!content.classList.contains('geFormatContent') || content === panel) return;
+        Array.prototype.forEach.call(content.querySelectorAll('[data-dg-fit]'), function (e) {
+          var o = JSON.parse(e.getAttribute('data-dg-fit'));
+          e.style.left = o.l; e.style.width = o.w; e.style.maxWidth = o.m;
+          e.removeAttribute('data-dg-fit');
+        });
+        if (content.style.display === 'none') return;
+        var box = content.getBoundingClientRect();
+        var extra = Math.floor(box.width) - CONTENT;
+        grid.classList.toggle('dg-fmt-wide', extra > 0);
+        if (extra <= 0) return;
+        var items = [];
+        (function walk(p) {
+          Array.prototype.forEach.call(p.children, function (e) {
+            var cs = getComputedStyle(e);
+            var abs = cs.position === 'absolute' && /px$/.test(cs.left);
+            var fixedW = /px$/.test(e.style.width) || e.classList.contains('geFullWidthElement') || e.classList.contains('geColorBtn');
+            if (!abs && !fixedW) return walk(e);
+            var r = e.getBoundingClientRect();
+            if (!r.width) return; // in a collapsed section: fitted when it opens
+            var stretchy = e.tagName === 'SELECT' || e.tagName === 'TABLE' || e.classList.contains('geStyleBtn') ||
+              (e.tagName === 'BUTTON' && !e.classList.contains('geColorBtn') && e.textContent.trim() !== '') ||
+              (e.tagName === 'DIV' && r.width >= 100);
+            items.push({ e: e, p: p, abs: abs, grow: fixedW && stretchy && r.width >= 40, l: r.left - box.left, r: r.right - box.left, t: r.top, b: r.bottom });
+          });
+        })(content);
+        var rows = [];
+        items.forEach(function (it) {
+          var row = rows.find(function (w) { return w.p === it.p && it.t < w.b - 2 && it.b > w.t + 2; });
+          if (row) { row.list.push(it); row.t = Math.min(row.t, it.t); row.b = Math.max(row.b, it.b); }
+          else rows.push({ p: it.p, t: it.t, b: it.b, list: [it] });
+        });
+        var changes = [];
+        rows.forEach(function (w) {
+          if (Math.max.apply(null, w.list.map(function (it) { return it.r; })) < RIGHT - 16) return;
+          var growers = w.list.filter(function (it) { return it.grow; });
+          var g = growers.length ? Math.floor(extra / growers.length) : 0;
+          w.list.sort(function (a, b) { return a.l - b.l; });
+          var start = 0, end = -Infinity;
+          w.list.forEach(function (it) { if (it.l > end + 4) start = it.l; it.group = start; end = Math.max(end, it.r); });
+          w.list.forEach(function (it) {
+            var shift = growers.length ? growers.filter(function (o) { return o !== it && o.r <= it.l + 2; }).length * g : it.group < 8 ? 0 : extra;
+            var cs = getComputedStyle(it.e);
+            changes.push([it.e, it.abs && shift ? parseFloat(cs.left) + shift : null, it.grow ? parseFloat(cs.width) + g : null]);
+          });
+        });
+        changes.forEach(function (c) {
+          var e = c[0];
+          e.setAttribute('data-dg-fit', JSON.stringify({ l: e.style.left, w: e.style.width, m: e.style.maxWidth }));
+          if (c[1] != null) e.style.left = c[1] + 'px';
+          if (c[2] != null) { e.style.width = c[2] + 'px'; if (e.style.maxWidth) e.style.maxWidth = 'none'; }
+        });
+      });
+    }
+    // drawio rebuilds the panels on selection changes and adds rows on edits; opening a section shows new rows
+    var fitFrame = 0;
+    new MutationObserver(function () {
+      cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(fit);
+    }).observe(ui.formatContainer, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     function showSplit() { split.hidden = !ui.isFormatPanelVisible(); }
     var saved = parseInt(localStorage.getItem(KEY), 10);
     if (saved > MIN) setW(saved);

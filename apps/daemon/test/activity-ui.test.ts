@@ -137,6 +137,38 @@ describe("activity sidebar", () => {
     await context.close();
   });
 
+  it("widens drawio's own format panel controls with the panel, and restores them at 240px", async () => {
+    const file = join(dir, "fit.drawio");
+    writeFileSync(file, DOC);
+    const { page, context } = await openTab(browser, live.daemon, file);
+    const layout = () => page.evaluate(() => {
+      const c = [...document.querySelectorAll<HTMLElement>(".geFormatContainer > .geFormatContent")].find((e) => e.id !== "dg-act" && e.style.display !== "none")!;
+      const box = c.getBoundingClientRect();
+      const right = (e: Element | null) => Math.round(box.right - e!.getBoundingClientRect().right);
+      return {
+        styles: [...c.querySelectorAll("*")].map((e) => e.getAttribute("style") ?? "").join("|"),
+        button: right(c.querySelector("button.geFullWidthElement")), // Edit Data...: full width
+        color: right(c.querySelector(".geColorBtn")), // the grid color: right-aligned
+        checkbox: Math.round(c.querySelector("input[type=checkbox]")!.getBoundingClientRect().left - box.left), // stays left
+      };
+    });
+    const base = await layout();
+    const box = (await page.locator(".dg-fmt-split").boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + 200;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 200, y, { steps: 5 });
+    await page.mouse.up();
+    const wide = await until(() => layout(), (l) => l.button === base.button && l.color === base.color);
+    expect(wide.button).toBe(base.button);
+    expect(wide.color).toBe(base.color);
+    expect(wide.checkbox).toBe(base.checkbox);
+    await page.locator(".geFormatContainer").screenshot({ path: join(EVIDENCE, "format-panel-wide.png") });
+    await page.locator(".dg-fmt-split").dblclick();
+    expect(await until(() => layout(), (l) => l.styles === base.styles)).toEqual(base);
+    await context.close();
+  });
+
   it("shows MCP calls live with client name, summary, errors in red, reads muted and hideable, and rows select cells", async () => {
     const file = join(dir, "feed.drawio");
     writeFileSync(file, DOC);
