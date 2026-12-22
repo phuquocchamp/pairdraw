@@ -103,7 +103,7 @@ A `patch_diagram` call runs through these steps:
 | Daemon | Node 22, one process per machine, HTTP + WebSocket on 127.0.0.1, idle exit after 30 minutes |
 | Engine | [draw.io](https://github.com/jgraph/drawio) 32.8.3 in headless Chrome through [`playwright-core`](https://playwright.dev) |
 | Editor UI | draw.io web app plus Pairdraw scripts appended to `PreConfig.js` (header, rail, Activity tab, agent requests, key presets) |
-| Agent guidance | Skills `diagramming` (checklists for flowchart, sequence, ER, C4, AWS, BPMN), `review`, `doctor`; agent `diagram-reviewer` |
+| Agent guidance | Skills `diagramming` (checklists for architecture, AWS and ERD), `review`, `doctor`; agent `diagram-reviewer` |
 | Distribution | Claude Code plugin + marketplace; one bundled `pairdraw.mjs` built with esbuild |
 | Tests | [Vitest](https://vitest.dev) unit suites, jsdom UI tests, a real plugin install into a throwaway Claude config |
 

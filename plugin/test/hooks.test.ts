@@ -222,7 +222,7 @@ describe("plugin layout", () => {
     expect(fm.name).toBe(name);
     expect(fm.description.length).toBeGreaterThan(20);
   });
-  it.each(["flowchart", "sequence", "er", "c4", "aws", "bpmn"])("kinds/%s.md exists", (k) => {
+  it.each(["architecture", "aws", "erd"])("kinds/%s.md exists", (k) => {
     expect(existsSync(join(root, "skills", "diagramming", "kinds", `${k}.md`))).toBe(true);
   });
   it("skills and agents never mention lint or check_diagram", () => {

@@ -1,6 +1,6 @@
 ---
 name: diagramming
-description: Create, change and self-check draw.io diagrams with the pairdraw MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for a flowchart, sequence, ER, C4, AWS architecture or BPMN diagram, or to edit a .drawio file.
+description: Create, change and self-check draw.io diagrams with the pairdraw MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for an architecture, AWS or ERD diagram, or any other diagram, or to edit a .drawio file.
 ---
 
 # Diagramming workflow
@@ -8,7 +8,7 @@ description: Create, change and self-check draw.io diagrams with the pairdraw MC
 Nothing checks your diagram for you. You check your own work with a screenshot and a checklist, then fix what you find.
 
 1. Read: call `get_diagram` for an existing file. Never open the XML. If the user has the editor open, `get_selection` tells you which cells "this" or "these" means, and `get_requests` returns what they typed on the canvas with Cmd/Ctrl+K.
-2. Plan: write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` (see the table below). For a vendor icon (AWS, Azure, GCP, Kubernetes, network...), call `search_shapes` and pass the result's `style`, `w` and `h` to `addNode` as they are; never guess a stencil name.
+2. Plan: write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` when it has one (see the table below). For a vendor icon (AWS, Azure, GCP, Kubernetes, network...), call `search_shapes` and pass the result's `style`, `w` and `h` to `addNode` as they are; never guess a stencil name.
 3. Patch: `patch_diagram` in small batches (one group of related nodes and edges, then a `layout` op). A new path creates the file. Read the result of every call.
 4. Self-check: follow the loop below.
 5. Fix: patch only what the checklist found, then check again. Stop after three rounds and report what is left.
@@ -28,12 +28,11 @@ Use the spec for facts (ids, labels, geometry, parents, pinned flags) and the sc
 
 | Kind | File |
 |---|---|
-| Flowchart, process | [kinds/flowchart.md](kinds/flowchart.md) |
-| Sequence | [kinds/sequence.md](kinds/sequence.md) |
-| ER, data model | [kinds/er.md](kinds/er.md) |
-| C4 | [kinds/c4.md](kinds/c4.md) |
-| AWS architecture | [kinds/aws.md](kinds/aws.md) |
-| BPMN | [kinds/bpmn.md](kinds/bpmn.md) |
+| Architecture (any system or cloud) | [kinds/architecture.md](kinds/architecture.md) |
+| AWS architecture | [kinds/architecture.md](kinds/architecture.md), then [kinds/aws.md](kinds/aws.md) |
+| ERD, database schema | [kinds/erd.md](kinds/erd.md) |
+
+Other kinds have no file yet: use the general checklist only.
 
 ## Pages
 
