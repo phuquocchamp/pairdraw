@@ -169,7 +169,7 @@ describe("activity sidebar", () => {
     await context.close();
   });
 
-  it("shows MCP calls live with client name, summary, errors in red, reads muted and hideable, and rows select cells", async () => {
+  it("shows MCP calls live as agent (client name in the tooltip), with summary, errors in red, reads muted and hideable, and rows select cells", async () => {
     const file = join(dir, "feed.drawio");
     writeFileSync(file, DOC);
     const mcp = await mcpFor(live.home, "claude-test");
@@ -181,10 +181,11 @@ describe("activity sidebar", () => {
     await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "addNode", id: "n1", label: "One" }, { op: "addNode", id: "n2", label: "Two" }, { op: "update", id: "a", label: "A2" }, { op: "layout", algorithm: "verticalflow" }] } });
     const first = await until(() => rowTexts(page), (t) => t.length >= 1, 1000);
     expect(Date.now() - t0).toBeLessThan(1000 + 1500); // call itself included
-    expect(first[0]).toMatch(/^\d\d:\d\d:\d\d \| claude-test \| patch_diagram \| \d+(\.\d)? m?s/);
+    expect(first[0]).toMatch(/^\d\d:\d\d:\d\d \| agent \| patch_diagram \| \d+(\.\d)? m?s/);
     expect(first[0]).toContain("addNode 2, update 1, layout verticalflow");
     const row = rows(page).first();
     expect(await row.getAttribute("data-source")).toBe("mcp");
+    expect(await row.locator(".dg-act-client").getAttribute("title")).toBe("claude-test");
 
     // error patch: red text with the message
     await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "update", id: "does-not-exist", label: "x" }] } });
@@ -256,7 +257,7 @@ describe("activity sidebar", () => {
     await mcp.callTool({ name: "add_note", arguments: { file, text: hostile, ids: ["a"] } });
     await until(() => rows(page).count(), (n) => n >= 1, 1000);
     expect(await rows(page).first().locator(".dg-act-summary").innerText()).toBe(hostile);
-    expect(await rows(page).first().locator(".dg-act-client").innerText()).toBe('<b onmouseover="window.__pwned=1">evil</b>');
+    expect(await rows(page).first().locator(".dg-act-client").getAttribute("title")).toBe('<b onmouseover="window.__pwned=1">evil</b>');
     expect(await page.locator(".dg-act img, .dg-act script, .dg-act b").count()).toBe(0);
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
 

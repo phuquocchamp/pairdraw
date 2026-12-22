@@ -174,7 +174,9 @@
         row.setAttribute('data-ids', e.ids && e.ids.length ? 'true' : 'false');
         var line = el('div', 'dg-act-line');
         line.appendChild(el('span', 'dg-act-time', clock(e.at)));
-        line.appendChild(el('span', 'dg-act-client', e.client));
+        var who = el('span', 'dg-act-client', e.source === 'mcp' ? 'agent' : e.client);
+        if (e.source === 'mcp') who.title = e.client;
+        line.appendChild(who);
         line.appendChild(el('span', 'dg-act-tool', e.tool));
         line.appendChild(el('span', 'dg-act-ms', e.pending ? 'running' : dur(e.ms)));
         row.appendChild(line);
