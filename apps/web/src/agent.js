@@ -24,7 +24,13 @@
     '.dg-btn:hover { background: light-dark(var(--soft-hover-color), var(--dark-soft-hover-color)); }',
     '.dg-btn:focus-visible { outline: 2px solid light-dark(var(--focus-color), var(--dark-focus-color)); outline-offset: 1px; }',
     '.dg-toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: #1f2328; color: #fff; font-size: 12px; z-index: 3002; }',
-    '.dg-review { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); border-radius: 8px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 12px; z-index: 2500; white-space: nowrap; }',
+    // top right of the canvas, in the row of the floating tool group (keys.js, header.js), 10px from the scrollbar gutter.
+    // The canvas color, set off from it by the agent green: border, halo and main button.
+    '.dg-review { grid-column: 3; grid-row: 3; align-self: start; justify-self: end; margin: 10px 20px 0 0; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; padding: 0 6px 0 11px; border: 2px solid #2BD48F; border-radius: 9px; background: light-dark(var(--card-color), var(--dark-card-color)); color: light-dark(var(--text-color), var(--dark-text-color)); box-shadow: 0 0 0 4px rgba(43, 212, 143, 0.22), 0 6px 18px rgba(0, 0, 0, 0.18); font-size: 12px; z-index: 2; white-space: nowrap; }',
+    '.geEditor.dg-float-tools:has(> .geDiagramContainer:not(.geRulerContainer)) > .dg-review { margin-top: 20px; }',
+    '.geEditor.dg-float-tools > .dg-review.dg-review-below { transform: translateY(50px); }',
+    '.dg-review .dg-btn.dg-btn-main { border-color: #2BD48F; background: #2BD48F; color: #1f2328; font-weight: 600; }',
+    '.dg-review .dg-btn.dg-btn-main:hover { background: #5fe0ad; }',
     '.dg-review[hidden], .dg-ask-back[hidden], .dg-ask[hidden], .dg-toast[hidden] { display: none; }',
     '.dg-review .dg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2BD48F; }'
   ].join('\n');
@@ -144,9 +150,20 @@
     bar.appendChild(button('[', 'Previous change ([)', function () { focus(-1); }));
     bar.appendChild(button(']', 'Next change (])', function () { focus(1); }));
     bar.appendChild(button('Reject', 'Reject this change and the later ones (Alt+Backspace)', reject));
-    bar.appendChild(button('Accept all', 'Accept all changes (Alt+Enter)', accept));
+    var acceptBtn = button('Accept all', 'Accept all changes (Alt+Enter)', accept);
+    acceptBtn.classList.add('dg-btn-main');
+    bar.appendChild(acceptBtn);
     bar.hidden = true;
-    document.body.appendChild(bar);
+    var editor = ui.diagramContainer.parentNode; // the CSS grid: same cell as the canvas
+    editor.appendChild(bar);
+    // A narrow canvas has no room beside the tool group: the bar goes below it.
+    var fit = new ResizeObserver(function () {
+      if (bar.hidden) return;
+      var tools = editor.querySelector('.dg-tools-float .dg-tools');
+      bar.classList.toggle('dg-review-below', tools != null && bar.getBoundingClientRect().left < tools.getBoundingClientRect().right + 10);
+    });
+    fit.observe(ui.diagramContainer);
+    fit.observe(bar);
     var current = -1;
     var marks = [];
 

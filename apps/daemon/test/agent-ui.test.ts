@@ -90,6 +90,20 @@ describe("review of agent changes", () => {
     await tool("patch_diagram", { file, ops: [{ op: "addNode", id: "d", label: "Queue", geometry: { x: 300, y: 200, w: 120, h: 60 } }] });
     await until(() => page.locator(".dg-review span").nth(1).innerText(), (t) => t === "Agent change 2 of 2: 1 cell");
     await page.screenshot({ path: join(EVIDENCE, "review-bar.png") });
+    // Top right of the canvas: below the tool group when there is no room beside it, else in the same row.
+    const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+    const gap = async () => (await box(".dg-review")).y - (await box(".dg-tools")).y;
+    const rightInset = async () => { const c = await box(".geDiagramContainer"), b = await box(".dg-review"); return Math.round(c.x + c.width - b.x - b.width); };
+    expect(await until(gap, (y) => y >= 45)).toBeGreaterThanOrEqual(45);
+    const inset = await rightInset();
+    expect(inset).toBeGreaterThanOrEqual(10);
+    await page.setViewportSize({ width: 1920, height: 900 });
+    expect(Math.abs(await until(gap, (y) => Math.abs(y) <= 2))).toBeLessThanOrEqual(2);
+    expect(await rightInset()).toBe(inset);
+    const [t, b] = [await box(".dg-tools"), await box(".dg-review")];
+    expect(b.x).toBeGreaterThanOrEqual(t.x + t.width + 10);
+    await page.screenshot({ path: join(EVIDENCE, "review-bar-wide.png") });
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.mouse.click(1000, 700); // focus the canvas
     await page.keyboard.press("Alt+Backspace");
