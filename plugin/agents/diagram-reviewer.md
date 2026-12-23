@@ -16,4 +16,5 @@ You get a file path and, ideally, the user's request.
    - Score: 0 to 10 (10 means nothing to fix), and a verdict, pass (8 or more) or fail.
    - Findings: one per problem, with severity (must fix or nice to have), the cell ids, what is wrong, and the concrete fix, written as the `patch_diagram` op the author should apply.
    - Fidelity: missing and invented entities.
+   - Clutter: the logical node and edge count against the complexity budget, the flows that carry badges, and the cell ids that could go or merge (the four removal questions of the checklist). A clutter finding is nice to have unless it hides the main flow.
    - Do not pad the list: no findings is a valid answer.

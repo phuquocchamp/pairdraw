@@ -8,7 +8,7 @@ description: Create, change and self-check draw.io diagrams with the pairdraw MC
 Nothing checks your diagram for you. You check your own work with a screenshot and a checklist, then fix what you find.
 
 1. Read: call `get_diagram` for an existing file. Never open the XML. If the user has the editor open, `get_selection` tells you which cells "this" or "these" means, and `get_requests` returns what they typed on the canvas with Cmd/Ctrl+K.
-2. Plan: write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` when it has one (see the table below). For a vendor icon (AWS, Azure, GCP, Kubernetes, network...), call `search_shapes` and pass the result's `style`, `w` and `h` to `addNode` as they are; never guess a stencil name.
+2. Plan: say in one sentence who reads the diagram, what question it answers, how many views (pages) it needs and what you leave out. Then write the spec (nodes with stable ids, edges, labels, boundaries) before calling a tool. Pick the kind and read its file in `kinds/` when it has one (see the table below). For a vendor icon (AWS, Azure, GCP, Kubernetes, network...), call `search_shapes` and pass the result's `style`, `w` and `h` to `addNode` as they are; never guess a stencil name.
 3. Patch: `patch_diagram` in small batches (one group of related nodes and edges, then a `layout` op). A new path creates the file. Read the result of every call.
 4. Self-check: follow the loop below.
 5. Fix: patch only what the checklist found, then check again. Stop after three rounds and report what is left.
