@@ -6,7 +6,7 @@ Agent-first draw.io diagramming for Claude Code: MCP tools, a raw-edit guard, sk
 
 - `.mcp.json`: the `pairdraw` MCP server (`node server/pairdraw.mjs mcp`), a stdio proxy to the Pairdraw daemon (starts the daemon when none runs).
 - `hooks/`: SessionStart (injects the core rules when the project has `.drawio` files or `.pairdraw/`) and PreToolUse (blocks raw edits of `*.drawio`). No hook judges diagram quality.
-- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for architecture, AWS and ERD), `skills/review`, `skills/doctor` (`/pairdraw:doctor`), `agents/diagram-reviewer.md`.
+- `skills/diagramming` (workflow, `checklist.md`, `layout.md`, `kinds/*.md` for architecture, AWS, C4, sequence, flowchart, swimlane, class and ERD), `skills/review`, `skills/doctor` (`/pairdraw:doctor`), `agents/diagram-reviewer.md`.
 
 ## Install and layout
 

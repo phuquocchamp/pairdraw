@@ -1,6 +1,6 @@
 ---
 name: diagramming
-description: Create, change and self-check draw.io diagrams with the pairdraw MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for an architecture, AWS or ERD diagram, or any other diagram, or to edit a .drawio file.
+description: Create, change and self-check draw.io diagrams with the pairdraw MCP tools (get_diagram, get_selection, get_requests, search_shapes, patch_diagram, edit_pages, screenshot, add_note, export_diagram, list_versions, diff_versions, restore_version, open_in_editor). Use when the user asks for an architecture, AWS, C4, sequence, flowchart, swimlane, class or ERD diagram, or any other diagram, or to edit a .drawio file.
 ---
 
 # Diagramming workflow
@@ -30,9 +30,24 @@ Use the spec for facts (ids, labels, geometry, parents, pinned flags) and the sc
 |---|---|
 | Architecture (any system or cloud) | [kinds/architecture.md](kinds/architecture.md) |
 | AWS architecture | [kinds/architecture.md](kinds/architecture.md), then [kinds/aws.md](kinds/aws.md) |
+| C4 (context, container, component) | [kinds/c4.md](kinds/c4.md) |
+| Sequence: who calls whom, in what order | [kinds/sequence.md](kinds/sequence.md) |
+| Flowchart: steps and decisions | [kinds/flowchart.md](kinds/flowchart.md) |
+| Swimlane: who does which step | [kinds/swimlane.md](kinds/swimlane.md), with [kinds/flowchart.md](kinds/flowchart.md) |
+| Class diagram, types in code | [kinds/class.md](kinds/class.md) |
 | ERD, database schema | [kinds/erd.md](kinds/erd.md) |
 
 Other kinds have no file yet: use the general checklist only.
+
+## Look
+
+The kind file decides the exact style. Where it says nothing:
+
+- Light fills with a colored outline and dark text. A dark or strong fill is for one thing on the page: the subject.
+- Three levels of text at most: name (bold, 14 px), type or protocol (11 px, grey), description (12 px). A label has one font, so put the other levels in child `text` nodes (see the card in [kinds/c4.md](kinds/c4.md)).
+- One color, one meaning, on every page of the file, and named in the key or the caption. Red is for errors only.
+- Straight edges first. Move a node before you add a bend.
+- Same width, same left edge and same gap for nodes of the same role.
 
 ## Pages
 
@@ -57,5 +72,5 @@ Choose the `layout` algorithm per kind, protect hand-placed cells with `pin`, an
 
 - Give every node a stable, meaningful id. Reuse ids when you change a node.
 - Cells with `pinned: true` belong to the user: do not move, resize or delete them. Place new cells around them.
-- Prefer `layout` over hand-tuned coordinates. Set geometry only for a deliberate fix.
+- Prefer `layout` over hand-tuned coordinates. Set geometry only for a deliberate fix, or when the kind file gives a fixed grid (C4 does: no `layout` op there).
 - If the request is ambiguous, make the smallest reasonable choice and say so with `add_note`.

@@ -205,7 +205,7 @@ Pairdraw không có lint tự động. Agent tự kiểm tra theo vòng: `patch_
 |---|---|---|
 | Dữ liệu | Bridge, mỗi patch | ID trùng, cell gốc/layer, edge trỏ tới node không tồn tại, style key không hợp lệ. Patch lỗi bị rollback toàn bộ |
 | Checklist chung | Skill `diagramming` | Node không đè nhau, edge không cắt qua node không liên quan, nhãn đọc được, khoảng cách và căn lề đều, hướng luồng rõ, không đụng vào cell người dùng đã ghim |
-| Checklist theo loại | `skills/diagramming/kinds/*.md` | **AWS:** tài nguyên nằm đúng boundary Region > VPC > AZ > subnet, icon đúng, luồng dữ liệu có nhãn. Các loại khác (flowchart, sequence, ER, C4, BPMN) đã xoá vì chưa kiểm chứng |
+| Checklist theo loại | `skills/diagramming/kinds/*.md` | **AWS:** tài nguyên nằm đúng boundary Region > VPC > AZ > subnet, icon đúng, luồng dữ liệu có nhãn. Flowchart, sequence, swimlane, C4 và class viết lại từ diagram đã vẽ và kiểm tra (`diagrams/pairdraw-*.drawio`). BPMN đã xoá vì chưa kiểm chứng |
 | Độ trung thực, nhìn tổng thể | Agent `diagram-reviewer` (chỉ đọc) | Thiếu hoặc bịa thực thể so với yêu cầu, chấm theo checklist, trả danh sách việc cần sửa |
 
 Skill ghi rõ những gì **không** phải lỗi: lồng trong boundary (region, VPC, AZ, subnet, swimlane, C4 boundary, group), boundary giao nhau có chủ ý (cột AZ cắt hàng subnet), edge đi xuyên mép boundary.
@@ -221,7 +221,7 @@ plugin/                       # marketplace ở .claude-plugin/marketplace.json 
   bin/pairdraw                 # CLI: open, doctor (bin/ có trên PATH của tool Bash)
   skills/
     diagramming/SKILL.md      # quy trình: đọc → lập kế hoạch → patch → tự kiểm tra → sửa → add_note
-    diagramming/kinds/        # architecture.md, aws.md, erd.md (các loại khác xoá vì chưa kiểm chứng)
+    diagramming/kinds/        # architecture, aws, c4, class, erd, flowchart, sequence, swimlane (.md)
     review/SKILL.md           # /pairdraw:review
   agents/diagram-reviewer.md  # chỉ đọc, dùng screenshot + get_diagram, chấm theo checklist
   hooks/hooks.json
