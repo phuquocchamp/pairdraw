@@ -45,9 +45,17 @@ The kind file decides the exact style. Where it says nothing:
 
 - Light fills with a colored outline and dark text. A dark or strong fill is for one thing on the page: the subject.
 - Three levels of text at most: name (bold, 14 px), type or protocol (11 px, grey), description (12 px). A label has one font, so put the other levels in child `text` nodes (see the card in [kinds/c4.md](kinds/c4.md)).
-- One color, one meaning, on every page of the file, and named in the key or the caption. Red is for errors only.
+- One color, one meaning, on every page of the file, and named in the key or the caption. Red is for errors and rejections only (colors of vendor icons do not count).
 - Straight edges first. Move a node before you add a bend.
 - Same width, same left edge and same gap for nodes of the same role.
+- Title at the top left, the key or caption right below it, unless the kind file gives the key another place. A caption that explains numbered steps goes under the diagram, one text node per flow, side by side, one step per line, with the name of the flow as a separate bold text above it. Never one long line.
+
+### Labels
+
+- A line break in a label is `\n`. `<br>` is printed as text.
+- An edge label sits at the middle of its line. To put it beside the line instead, set `labelBackgroundColor=none` and, on a horizontal line, `verticalAlign=bottom` (above) or `verticalAlign=top` (below); on a vertical line, `align=left` with `spacingLeft=8` (right of it). Use one way for all short labels of a page.
+- On a line that is long or has a bend, the middle is far from where the reader looks. Leave the edge without a label and put a small `text` node (no fill, 11 px) beside the start of the line: the "No" stands next to its decision.
+- Keep a straight stretch of at least 60 px for a label, 90 px for a label with a badge. Parallel lines run at least 24 px apart.
 
 ## Pages
 
@@ -57,6 +65,7 @@ A file can hold several pages (the tabs at the bottom of the editor). `get_diagr
 - Then pass the page id (or its name, when unique) as `page` to `patch_diagram`, `screenshot` and `export_diagram`. Without `page` they work on the first page.
 - `get_selection` returns the page the user is looking at: use it when they say "this page".
 - `open_in_editor` takes `page` to open the link on that page; `export_diagram` with `allPages: true` writes one file per page.
+- A new file starts with a page named "Page-1": rename it to what it shows. `duplicatePage` gives the copied cells new ids; when the ids must match across pages, use `addPage` and add the cells again.
 - One view per page: for example a C4 context, container and component view, or one page per sequence. Ask before removing a page you did not create.
 
 ## Layout and pins
@@ -72,5 +81,5 @@ Choose the `layout` algorithm per kind, protect hand-placed cells with `pin`, an
 
 - Give every node a stable, meaningful id. Reuse ids when you change a node.
 - Cells with `pinned: true` belong to the user: do not move, resize or delete them. Place new cells around them.
-- Prefer `layout` over hand-tuned coordinates. Set geometry only for a deliberate fix, or when the kind file gives a fixed grid (C4 does: no `layout` op there).
+- Prefer `layout` over hand-tuned coordinates. Set geometry only for a deliberate fix, or when the kind file gives a fixed grid (C4 and AWS do: no `layout` op there).
 - If the request is ambiguous, make the smallest reasonable choice and say so with `add_note`.

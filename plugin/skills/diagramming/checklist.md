@@ -15,6 +15,9 @@ Walk every item against the screenshot and the spec. Report each finding with ce
 - The diagram is centered on its drawio page area. drawio tiles pages of 850 x 1100 from (0, 0), so the area is the smallest grid of whole pages that holds the content. Move every top-level cell (and the bend points of top-level edges) by the same offset so the left and right margins match, and the top and bottom margins match. Cells inside a container move with it.
 - A title or a legend exists when the diagram needs one: several colors, line styles or icons whose meaning is not obvious.
 - The rules of the kind file are met (see the kinds table in SKILL.md), when the kind has one.
+- Less is more. Before you call the diagram done, ask four questions and act on the answers: which node can go without losing the point, which two nodes can merge, which edge can go, which label or badge can go.
+- One focal point: at most one or two flows carry color and step badges; the rest stays grey (see architecture.md).
+- Complexity budget: count logical nodes (components and tables, not text, badges, legends or boundaries). Past about 12 logical nodes or 15 edges on one page (a kind file can set its own budget), split the diagram into pages (one view each) or say in `add_note` why it stays on one page.
 - Pinned (user) cells are untouched: same position and size as before your patch.
 - Every edge has a source and a target that exist. Edge labels sit near their edge.
 
