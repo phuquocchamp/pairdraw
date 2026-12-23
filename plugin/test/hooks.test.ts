@@ -39,6 +39,22 @@ describe("SessionStart", () => {
     expect(ctx).toContain("screenshot");
     expect(ctx).not.toMatch(/lint|check_diagram|block|issues/i);
   });
+  it("injects rules when a .drawio file is in a subfolder", () => {
+    const cwd = tmp();
+    mkdirSync(join(cwd, "docs", "architecture"), { recursive: true });
+    writeFileSync(join(cwd, "docs", "architecture", "a.drawio"), "<mxfile/>");
+    expect(run("session-start", { cwd }).out.hookSpecificOutput.additionalContext).toContain("patch_diagram");
+  });
+  it("is silent when the only .drawio file is too deep or in a skipped folder", () => {
+    const cwd = tmp();
+    mkdirSync(join(cwd, "a", "b", "c", "d"), { recursive: true });
+    writeFileSync(join(cwd, "a", "b", "c", "d", "deep.drawio"), "<mxfile/>");
+    mkdirSync(join(cwd, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(cwd, "node_modules", "pkg", "x.drawio"), "<mxfile/>");
+    mkdirSync(join(cwd, ".git"));
+    writeFileSync(join(cwd, ".git", "x.drawio"), "<mxfile/>");
+    expect(run("session-start", { cwd }).raw).toBe("");
+  });
   it("is silent in an unrelated dir", () => {
     const cwd = tmp();
     writeFileSync(join(cwd, "a.txt"), "x");

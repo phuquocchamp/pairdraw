@@ -4,7 +4,19 @@ import { join } from "node:path";
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 const cwd = input.cwd || process.cwd();
 
-const hasDrawio = readdirSync(cwd).some((f) => f.endsWith(".drawio"));
+// Diagrams often live in a subfolder (docs/architecture): look 3 levels down, with a cap on
+// folders read so a session start stays fast in a large repo.
+const SKIP = new Set(["node_modules", "vendor", "dist", "build", "target", "out", "coverage"]);
+let budget = 500;
+function hasDrawioIn(dir, depth) {
+  if (budget-- <= 0) return false;
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  if (entries.some((e) => e.isFile() && e.name.endsWith(".drawio"))) return true;
+  if (depth === 0) return false;
+  return entries.some((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && hasDrawioIn(join(dir, e.name), depth - 1));
+}
+const hasDrawio = hasDrawioIn(cwd, 3);
 // .diagent: the project folder name before the rename to Pairdraw
 if (!hasDrawio && !existsSync(join(cwd, ".pairdraw")) && !existsSync(join(cwd, ".diagent"))) process.exit(0);
 
