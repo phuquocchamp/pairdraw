@@ -30,6 +30,7 @@ Do not report or "fix" these:
 - Edges that cross a boundary border. Traffic between a subnet and the outside has to cross it.
 - Column rows of a table (ERD) without edges of their own. Only the table counts for the orphan rule.
 - A boundary with some free space around its children. Only a large empty band, corner or bottom is a problem (see "dense" above).
+- A frame around the whole page (C4): it is a backdrop. Free space in it is not an empty band; only uneven margins are a finding.
 
 ## Fidelity to the request
 

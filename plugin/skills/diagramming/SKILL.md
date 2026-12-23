@@ -57,6 +57,23 @@ The kind file decides the exact style. Where it says nothing:
 - On a line that is long or has a bend, the middle is far from where the reader looks. Leave the edge without a label and put a small `text` node (no fill, 11 px) beside the start of the line: the "No" stands next to its decision.
 - Keep a straight stretch of at least 60 px for a label, 90 px for a label with a badge. Parallel lines run at least 24 px apart.
 
+### Backgrounds
+
+Two kinds of panel can lie behind the nodes. Both are paler than every node on them, and a label on a line has the `labelBackgroundColor` of the panel behind it.
+
+- Frame: one plain panel around the whole page, title and key included. A C4 page always has one (style and steps in [kinds/c4.md](kinds/c4.md)). On other kinds draw it only when the user asks.
+- Group panel: a light tint with a name at the top left, behind nodes that belong together. No name, no panel. At most 4 tints on a page, 24 px of free space inside, no line over the name.
+
+| Kind | Group panel |
+|---|---|
+| Architecture, ERD, swimlane, AWS | In their kind file already: zones, areas, lanes, network layers. Add no other. |
+| Flowchart | A phase ("Check", "Process"), when a long flow has two or more |
+| Sequence | A horizontal band for a phase, when there are two or more |
+| Class | A package or module, when there are two or more |
+| C4 | None: the boundary does this |
+
+Add panels before the nodes: later nodes are drawn on top.
+
 ## Pages
 
 A file can hold several pages (the tabs at the bottom of the editor). `get_diagram` lists them with id and name.
