@@ -169,7 +169,7 @@ describe("activity sidebar", () => {
     await context.close();
   });
 
-  it("shows MCP calls live as agent (client name in the tooltip), with summary, errors in red, reads muted and hideable, and rows select cells", async () => {
+  it("shows MCP calls live with what was done and the tool, errors in red, reads muted, filters, and rows that open to details", async () => {
     const file = join(dir, "feed.drawio");
     writeFileSync(file, DOC);
     const mcp = await mcpFor(live.home, "claude-test");
@@ -179,37 +179,49 @@ describe("activity sidebar", () => {
 
     const t0 = Date.now();
     await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "addNode", id: "n1", label: "One" }, { op: "addNode", id: "n2", label: "Two" }, { op: "update", id: "a", label: "A2" }, { op: "layout", algorithm: "verticalflow" }] } });
-    const first = await until(() => rowTexts(page), (t) => t.length >= 1, 1000);
+    const first = await until(() => rowTexts(page), (t) => t.length >= 1 && !t[0].startsWith("Running"), 1000);
     expect(Date.now() - t0).toBeLessThan(1000 + 1500); // call itself included
-    expect(first[0]).toMatch(/^\d\d:\d\d:\d\d \| agent \| patch_diagram \| \d+(\.\d)? m?s/);
-    expect(first[0]).toContain("addNode 2, update 1, layout verticalflow");
+    expect(first[0]).toMatch(/^Added 2 nodes, updated 1 cell, ran the layout \| patch_diagram$/);
+    expect(await page.locator(".dg-act-minute").first().innerText()).toMatch(/^\d\d:\d\d$/);
     const row = rows(page).first();
     expect(await row.getAttribute("data-source")).toBe("mcp");
-    expect(await row.locator(".dg-act-client").getAttribute("title")).toBe("claude-test");
+    await row.click();
+    const more = page.locator(".dg-act-more");
+    expect(await more.locator(".dg-act-time").innerText()).toMatch(/^\d\d:\d\d:\d\d$/);
+    expect(await more.locator(".dg-act-ms").innerText()).toMatch(/^\d+(\.\d)? m?s$/);
+    expect(await more.locator(".dg-act-client").innerText()).toBe("claude-test");
+    expect(await more.locator(".dg-act-label").allInnerTexts()).toEqual(["Added 2", "Updated 1"]);
+    expect(await more.locator(".dg-act-names").allInnerTexts()).toEqual(["One, Two", "A2"]);
 
     // error patch: red text with the message
     await mcp.callTool({ name: "patch_diagram", arguments: { file, ops: [{ op: "update", id: "does-not-exist", label: "x" }] } });
-    await until(() => rows(page).count(), (n) => n >= 2, 1000);
+    await until(() => rowTexts(page), (t) => t.length >= 2 && !t[0].startsWith("Running"), 1000);
     const err = rows(page).first();
     expect(await err.getAttribute("data-ok")).toBe("false");
-    const msg = await err.locator(".dg-act-error").innerText();
+    await err.click();
+    const errorText = page.locator(".dg-act-more .dg-act-error");
+    const msg = await errorText.innerText();
     expect(msg.length).toBeGreaterThan(0);
-    expect(await err.locator(".dg-act-error").evaluate((e) => getComputedStyle(e).color)).toBe("rgb(209, 52, 56)");
+    expect(await errorText.evaluate((e) => getComputedStyle(e).color)).toBe("rgb(209, 52, 56)");
 
     // reads are muted and can be hidden
     await mcp.callTool({ name: "get_diagram", arguments: { file } });
-    await until(() => rows(page).count(), (n) => n >= 3, 1000);
+    await until(() => rowTexts(page), (t) => t.length >= 3 && !t[0].startsWith("Running"), 1000);
     const read = rows(page).first();
     expect(await read.getAttribute("data-read")).toBe("true");
     const normal = rows(page).nth(1);
-    const colorOf = (l: ReturnType<typeof rows>) => l.evaluate((e) => getComputedStyle(e).color);
+    const colorOf = (l: ReturnType<typeof rows>) => l.locator(".dg-act-did").evaluate((e) => getComputedStyle(e).color);
     expect(await colorOf(read)).not.toBe(await colorOf(normal));
     expect(await read.locator(".dg-act-tool").innerText()).toBe("get_diagram");
-    expect(await read.locator(".dg-act-summary").innerText()).toMatch(/^\d+ nodes, \d+ edges$/);
-    await page.locator(".dg-act-head .dg-act-btn").click(); // Hide reads
-    expect(await rows(page).count()).toBe(2);
-    expect((await rowTexts(page)).join("\n")).not.toContain("get_diagram");
-    await page.locator(".dg-act-head .dg-act-btn").click();
+    expect(await read.locator(".dg-act-did").innerText()).toMatch(/^Read \d+ nodes, \d+ edges$/);
+    const show = (name: string) => page.locator(".dg-act-filter button", { hasText: name }).click();
+    await show("Changes");
+    expect(await rowTexts(page)).toEqual([first[0]]);
+    await show("Reads");
+    expect(await rows(page).locator(".dg-act-tool").allInnerTexts()).toEqual(["get_diagram"]);
+    await show("Errors");
+    expect(await rowTexts(page)).toEqual(["Failed: update 1 | patch_diagram"]);
+    await show("All");
     expect(await rows(page).count()).toBe(3);
 
     // a tab edit is recorded with source "tab"
@@ -220,13 +232,15 @@ describe("activity sidebar", () => {
     await until(() => rows(page).first().getAttribute("data-source"), (s) => s === "tab", 2000);
     const edit = rows(page).first();
     expect(await edit.getAttribute("data-source")).toBe("tab");
-    expect(await edit.locator(".dg-act-client").innerText()).toBe("tab");
-    expect(await edit.locator(".dg-act-summary").innerText()).toBe("update 1");
+    expect(await edit.locator(".dg-act-did").innerText()).toBe("You updated 1 cell");
 
-    // clicking a row with ids selects those cells
+    // the details of a row with ids select those cells
     await edit.click();
+    expect(await page.locator(".dg-act-names").innerText()).toBe("Renamed");
+    await page.locator(".dg-act-select").click();
     expect(await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id))).toEqual(["c"]);
     await rows(page).nth(3).click(); // the first patch: n1, n2, a, layout has none
+    await page.locator(".dg-act-select").click();
     const sel: string[] = await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCells().map((c: any) => c.id).sort());
     expect(sel).toEqual(["a", "n1", "n2"]);
 
@@ -247,6 +261,62 @@ describe("activity sidebar", () => {
     await dark.context.close();
   });
 
+  it("Show on canvas highlights an entry's cells, dims the rest, fits them in view, and leaves the file alone", async () => {
+    const file = join(dir, "show.drawio");
+    writeFileSync(file, DOC);
+    const mcp = await mcpFor(live.home, "claude-test");
+    const table = (id: string, x: number, y: number, rows: string[]) => [
+      { op: "addNode", id, label: id, geometry: { x, y, w: 200, h: 30 + 30 * rows.length }, style: { shape: "swimlane", startSize: "30", childLayout: "stackLayout", horizontalStack: "0", horizontal: "1", html: "1" } },
+      ...rows.map((r, i) => ({ op: "addNode", id: `${id}.${i}`, label: r, parent: id, geometry: { x: 0, y: 30 + 30 * i, w: 200, h: 30 }, style: { shape: "text", strokeColor: "none", fillColor: "none", html: "1" } })),
+    ];
+    const patch = async (ops: object[]) => {
+      const r: any = await mcp.callTool({ name: "patch_diagram", arguments: { file, ops } });
+      expect(r.isError, r.content[0].text).toBeFalsy();
+    };
+    await patch([...table("users", 100, 300, ["PK id: uuid"]), ...table("orders", 1900, 1500, ["PK id: uuid", "FK user_id: uuid"])]);
+    await patch([{ op: "addEdge", id: "fk", source: "orders.1", target: "users.0" }]);
+
+    const shots = async (scheme: "light" | "dark", shot: string) => {
+      const { page, context } = await openTab(browser, live.daemon, file, scheme);
+      await page.locator(".geFormatContainer .dg-act-tab").click();
+      const opacity = (id: string) => page.evaluate((i) => { const g = (window as any).pairdrawSync.ui.editor.graph; return g.view.getState(g.model.getCell(i)).shape.node.style.opacity; }, id);
+      const inView = (id: string) => page.evaluate((i) => {
+        const g = (window as any).pairdrawSync.ui.editor.graph, s = g.view.getState(g.model.getCell(i)), c = g.container;
+        return s.x >= c.scrollLeft && s.y >= c.scrollTop && s.x + s.width <= c.scrollLeft + c.clientWidth && s.y + s.height <= c.scrollTop + c.clientHeight;
+      }, id);
+      const hash = await page.evaluate(() => (window as any).pairdrawSync.hash());
+      await rows(page).first().click();
+      expect(await page.locator(".dg-act-names").innerText()).toBe("orders.user_id to users.id");
+      await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.zoomTo(1)); // a new tab opens fitted to the diagram
+      expect(await inView("fk")).toBe(false);
+      await page.locator(".dg-act-show").click();
+      expect(await page.locator(".dg-show-text").innerText()).toMatch(/^Added 1 edge at \d\d:\d\d:\d\d$/);
+      expect([await opacity("fk"), await opacity("orders"), await opacity("users.0"), await opacity("a")]).toEqual(["", "0.6", "0.6", "0.25"]);
+      expect([await inView("fk"), await inView("users"), await inView("orders")]).toEqual([true, true, true]);
+      expect(await page.evaluate(() => (window as any).pairdrawSync.ui.editor.graph.getSelectionCount())).toBe(0);
+      await page.screenshot({ path: join(EVIDENCE, shot) });
+      return { page, context, opacity, hash };
+    };
+    const { page, context, opacity, hash } = await shots("light", "show-on-canvas.png");
+    const pill = page.locator(".dg-show");
+    await page.keyboard.press("Escape");
+    expect(await pill.isVisible()).toBe(false);
+    expect(await opacity("a")).toBe("");
+    expect(await page.locator(".dg-act-show").innerText()).toBe("Show on canvas");
+
+    // nodes: the table added with its rows; a click on the canvas ends it
+    await rows(page).nth(1).click();
+    await page.locator(".dg-act-show").click();
+    expect([await opacity("users"), await opacity("orders.1"), await opacity("fk"), await opacity("a")]).toEqual(["", "", "0.25", "0.25"]);
+    const c = (await page.locator(".geDiagramContainer").boundingBox())!;
+    await page.mouse.click(c.x + c.width / 2, c.y + c.height - 120);
+    expect(await until(() => pill.isVisible(), (v) => !v)).toBe(false);
+    expect(await page.evaluate(() => (window as any).pairdrawSync.hash())).toBe(hash);
+    await context.close();
+    await (await shots("dark", "show-on-canvas-dark.png")).context.close();
+    await mcp.close();
+  });
+
   it("renders a hostile summary as text and shows a pending call with the live dot", async () => {
     const file = join(dir, "hostile.drawio");
     writeFileSync(file, DOC);
@@ -256,8 +326,9 @@ describe("activity sidebar", () => {
     const hostile = '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=1</script>';
     await mcp.callTool({ name: "add_note", arguments: { file, text: hostile, ids: ["a"] } });
     await until(() => rows(page).count(), (n) => n >= 1, 1000);
-    expect(await rows(page).first().locator(".dg-act-summary").innerText()).toBe(hostile);
-    expect(await rows(page).first().locator(".dg-act-client").getAttribute("title")).toBe('<b onmouseover="window.__pwned=1">evil</b>');
+    expect(await rows(page).first().locator(".dg-act-did").innerText()).toBe(`Note: ${hostile}`);
+    await rows(page).first().click();
+    expect(await page.locator(".dg-act-client").innerText()).toBe('<b onmouseover="window.__pwned=1">evil</b>');
     expect(await page.locator(".dg-act img, .dg-act script, .dg-act b").count()).toBe(0);
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
 
@@ -269,7 +340,7 @@ describe("activity sidebar", () => {
     });
     expect(await page.locator(".dg-act .dg-act-live").getAttribute("data-live")).toBe("true");
     expect(await page.locator(".dg-act-tab .dg-act-live").getAttribute("data-live")).toBe("true");
-    expect(await rows(page).first().locator(".dg-act-ms").innerText()).toBe("running");
+    expect(await rows(page).first().locator(".dg-act-did").innerText()).toBe("Running: addNode 1");
     expect(await page.locator(".dg-act .dg-act-live").evaluate((e) => getComputedStyle(e).animationName)).toBe("dg-pulse");
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await page.locator(".dg-act .dg-act-live").evaluate((e) => getComputedStyle(e).animationName)).toBe("none");

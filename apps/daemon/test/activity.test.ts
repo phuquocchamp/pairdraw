@@ -78,7 +78,7 @@ async function until(fn: () => boolean, ms = 3000) {
 const entries = (msgs: any[]) => msgs.filter((m) => m.t === "activity").map((m) => m.entry);
 
 describe("summaries", () => {
-  it("patch: counts per op kind, layout by algorithm, ids capped at 50", () => {
+  it("patch: counts per op kind, layout by algorithm, ids capped at 500", () => {
     const ops: any[] = [
       ...Array.from({ length: 5 }, (_, i) => ({ op: "addNode", id: `n${i}`, label: "x" })),
       ...Array.from({ length: 3 }, (_, i) => ({ op: "update", id: `n${i}`, label: "y" })),
@@ -88,14 +88,18 @@ describe("summaries", () => {
     const s = patchSummary({ file: "/x.drawio", ops });
     expect(s.summary).toBe("addNode 5, update 3, layout verticalflow, remove 1");
     expect(s.ids).toEqual(["n0", "n1", "n2", "n3", "n4", "gone"]);
-    const many = patchSummary({ ops: Array.from({ length: 80 }, (_, i) => ({ op: "addNode", id: `c${i}` })) });
-    expect(many.ids).toHaveLength(50);
+    expect(s.changes).toEqual({ added: ["n0", "n1", "n2", "n3", "n4"], updated: ["n0", "n1", "n2"], removed: ["gone"] });
+    const many = patchSummary({ ops: Array.from({ length: 600 }, (_, i) => ({ op: "addNode", id: `c${i}` })) });
+    expect(many.ids).toHaveLength(500);
+    const log = createActivity(() => {});
+    log.begin("/x.drawio", { source: "mcp", tool: "patch_diagram", ...many })({ ok: true });
+    expect(log.backlog("/x.drawio")[0].changes!.added).toHaveLength(500);
     expect(patchSummary({ ops: "nope" }).summary).toBe("");
   });
 
   it("tab diff: inserts, updates, removals and their ids", () => {
     const d = diffSummary({ u: { p1: { cells: { i: [{ id: "a" }, { id: "b" }], u: { c: {} }, r: ["d"] } } } });
-    expect(d).toEqual({ summary: "add 2, update 1, remove 1", ids: ["a", "b", "d", "c"] });
+    expect(d).toEqual({ summary: "add 2, update 1, remove 1", ids: ["a", "b", "d", "c"], changes: { added: ["a", "b"], updated: ["c"], removed: ["d"] } });
     expect(diffSummary(null).summary).toBe("page change");
   });
 });
@@ -140,7 +144,7 @@ describe("daemon recording", () => {
     expect(backlog.map((e) => [e.tool, e.ok])).toEqual([
       ["patch_diagram", true], ["get_diagram", true], ["screenshot", true], ["add_note", true], ["clear_notes", true], ["open_in_editor", true], ["add_note", false], ["patch_diagram", false],
     ]);
-    expect(backlog[0]).toMatchObject({ source: "mcp", client: "claude-code", session: "sess-1", summary: "addNode 2, layout verticalflow", ids: ["a", "b"], pending: false });
+    expect(backlog[0]).toMatchObject({ source: "mcp", client: "claude-code", session: "sess-1", summary: "addNode 2, layout verticalflow", ids: ["a", "b"], changes: { added: ["a", "b"], updated: [], removed: [] }, pending: false });
     expect(typeof backlog[0].ms).toBe("number");
     expect(backlog[1].summary).toBe("2 nodes, 0 edges");
     expect(backlog[3].summary).toHaveLength(120);

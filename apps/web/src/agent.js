@@ -188,6 +188,7 @@
       cells.forEach(function (c) {
         var h = new mxCellHighlight(graph, '#2BD48F', 3);
         h.highlight(graph.view.getState(c));
+        if (h.shape) h.shape.node.classList.add('dg-review-mark'); // hidden while activity.js shows an entry
         marks.push(h);
       });
     }

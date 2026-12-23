@@ -449,7 +449,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon | null> {
   };
 
   // What the activity log records for a call. Summaries come from the request shape only: no XML, no URL, no image.
-  function describe(method: string, params: any): { summary: string; ids?: unknown } {
+  function describe(method: string, params: any): { summary: string; ids?: unknown; changes?: unknown } {
     if (method === "patch") return patchSummary(params);
     if (method === "pages") return { summary: patchSummary(params).summary }; // its ids are page ids, not cells
     if (method === "addNote") return { summary: typeof params?.text === "string" ? params.text : "", ids: params.ids };

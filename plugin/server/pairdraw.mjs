@@ -42455,7 +42455,8 @@ function createActivity(broadcast, onFinish = () => {
       ms: null,
       ok: null,
       summary: cut(b.summary ?? "", MAX_SUMMARY),
-      ids: cleanIds(b.ids)
+      ids: cleanIds(b.ids),
+      ...cleanChanges(b.changes)
     };
     if (typeof b.session === "string" && b.session) e.session = cut(b.session, MAX_NAME);
     if (!open2.has(file2)) open2.set(file2, /* @__PURE__ */ new Map());
@@ -42497,6 +42498,7 @@ function createActivity(broadcast, onFinish = () => {
       ok: typeof e.ok === "boolean" ? e.ok : null,
       summary: cut(e.summary ?? "", MAX_SUMMARY),
       ids: cleanIds(e.ids),
+      ...cleanChanges(e.changes),
       ...typeof e.error === "string" ? { error: cut(e.error, MAX_ERROR) } : {},
       ...typeof e.session === "string" ? { session: cut(e.session, MAX_NAME) } : {}
     }));
@@ -42508,6 +42510,7 @@ function patchSummary(params) {
   const ops = Array.isArray(params?.ops) ? params.ops : [];
   const counts = /* @__PURE__ */ new Map();
   const ids = [];
+  const changes = { added: [], updated: [], removed: [] };
   for (const op of ops) {
     const kind = typeof op?.op === "string" ? op.op.replace(/[^A-Za-z]/g, "").slice(0, 20) || "?" : "?";
     if (kind === "layout") {
@@ -42517,12 +42520,14 @@ function patchSummary(params) {
     for (const v of [op?.id, ...Array.isArray(op?.children) ? op.children : [], ...Array.isArray(op?.scope) ? op.scope : []]) {
       if (typeof v === "string") ids.push(v);
     }
+    const to = kind === "addNode" || kind === "addEdge" || kind === "group" ? changes.added : kind === "update" ? changes.updated : kind === "remove" ? changes.removed : null;
+    if (to && typeof op.id === "string") to.push(op.id);
   }
   const summary = [...counts].map(([k, n]) => k.startsWith("layout ") ? k : `${k} ${n}`).join(", ");
-  return { summary, ids: cleanIds(ids) };
+  return { summary, ids: cleanIds(ids), changes };
 }
 function diffSummary(diff) {
-  const ids = [];
+  const changes = { added: [], updated: [], removed: [] };
   let ins = 0;
   let rem = 0;
   let upd = 0;
@@ -42530,19 +42535,19 @@ function diffSummary(diff) {
   for (const p of pages) {
     const c = p?.cells;
     if (!c || typeof c !== "object") continue;
-    if (Array.isArray(c.i)) for (const cell of c.i) ins++, typeof cell?.id === "string" && ids.push(cell.id);
-    if (Array.isArray(c.r)) for (const id of c.r) rem++, typeof id === "string" && ids.push(id);
-    if (c.u && typeof c.u === "object") for (const id of Object.keys(c.u)) upd++, ids.push(id);
+    if (Array.isArray(c.i)) for (const cell of c.i) ins++, typeof cell?.id === "string" && changes.added.push(cell.id);
+    if (Array.isArray(c.r)) for (const id of c.r) rem++, typeof id === "string" && changes.removed.push(id);
+    if (c.u && typeof c.u === "object") for (const id of Object.keys(c.u)) upd++, changes.updated.push(id);
   }
   const parts = [ins && `add ${ins}`, upd && `update ${upd}`, rem && `remove ${rem}`].filter(Boolean);
-  return { summary: parts.join(", ") || "page change", ids: cleanIds(ids) };
+  return { summary: parts.join(", ") || "page change", ids: cleanIds([...changes.added, ...changes.removed, ...changes.updated]), changes };
 }
-var MAX_ENTRIES, MAX_IDS, MAX_SUMMARY, MAX_ERROR, MAX_NAME, cut, cleanIds;
+var MAX_ENTRIES, MAX_IDS, MAX_SUMMARY, MAX_ERROR, MAX_NAME, cut, cleanIds, cleanChanges;
 var init_activity = __esm({
   "apps/daemon/src/activity.ts"() {
     "use strict";
     MAX_ENTRIES = 200;
-    MAX_IDS = 50;
+    MAX_IDS = 500;
     MAX_SUMMARY = 120;
     MAX_ERROR = 300;
     MAX_NAME = 64;
@@ -42551,6 +42556,10 @@ var init_activity = __esm({
       return t.length > n ? t.slice(0, n - 3) + "..." : t;
     };
     cleanIds = (ids) => Array.isArray(ids) ? [...new Set(ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200))].slice(0, MAX_IDS) : [];
+    cleanChanges = (c) => {
+      const changes = { added: cleanIds(c?.added), updated: cleanIds(c?.updated), removed: cleanIds(c?.removed) };
+      return changes.added.length + changes.updated.length + changes.removed.length ? { changes } : {};
+    };
   }
 });
 
@@ -42741,7 +42750,7 @@ function createHub(opts) {
         selections.set(c, { page: typeof m.page === "string" ? m.page : null, ids, at: Date.now() });
       } else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
         const d2 = diffSummary(m.diff);
-        const finish = activity.begin(file2, { source: "tab", tool: "edit", summary: d2.summary, ids: d2.ids });
+        const finish = activity.begin(file2, { source: "tab", tool: "edit", ...d2 });
         void serial(file2, async () => {
           const r = await sync.applyDiff(file2, m.diff);
           finish({ ok: !r.error, error: r.error });

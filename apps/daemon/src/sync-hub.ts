@@ -248,7 +248,7 @@ export function createHub(opts: HubOptions) {
       }
       else if (m.t === "change" && c.ready && m.diff && typeof m.diff === "object") {
         const d = diffSummary(m.diff);
-        const finish = activity.begin(file, { source: "tab", tool: "edit", summary: d.summary, ids: d.ids });
+        const finish = activity.begin(file, { source: "tab", tool: "edit", ...d });
         void serial(file, async () => {
           const r = await sync!.applyDiff(file, m.diff);
           finish({ ok: !r.error, error: r.error });
