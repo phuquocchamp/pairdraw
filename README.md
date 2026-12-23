@@ -76,17 +76,7 @@ An agent that writes draw.io XML by hand produces files that look fine as text a
 
 ### 🏗️ Architecture
 
-```mermaid
-flowchart LR
-    U([You]) -->|request| C[Claude Code]
-    S["skills: diagramming, review<br/>checklists per diagram kind"] -.->|guides| C
-    C <-->|"JSON-RPC over stdio"| M["pairdraw mcp<br/>stdio proxy"]
-    M <-->|"local socket"| D["pairdraw daemon<br/>one per machine"]
-    D --> E["engine: headless Chrome<br/>draw.io + bridge.js"]
-    D <-->|"read, write, watch"| F[(".drawio files<br/>~/.pairdraw/history")]
-    D <-->|"HTTP + WebSocket<br/>127.0.0.1:4806"| B["editor tab<br/>draw.io UI + Pairdraw UI"]
-    U -->|edits| B
-```
+<img src="diagrams/pairdraw-architecture.svg" alt="Pairdraw architecture: Claude Code calls the pairdraw mcp proxy, which talks to one local daemon that drives the draw.io engine, the .drawio files and the editor tab" width="100%">
 
 A `patch_diagram` call runs through these steps:
 
